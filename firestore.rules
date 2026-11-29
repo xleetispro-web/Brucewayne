@@ -1,0 +1,392 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Global Hardened Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    // 3. Entity Validation Blueprints (Anti-Update-Gap)
+    function isValidProduct(data) {
+      return data.keys().hasAll([
+        'name', 'category', 'brand', 'shortSpec', 'description', 'imageUrl',
+        'rent3m', 'rent6m', 'rent12m', 'rent24m', 'securityDeposit',
+        'stockCount', 'featured', 'deliveryHours', 'updatedBy'
+      ]) &&
+      data.name is string && data.name.size() >= 2 && data.name.size() <= 140 &&
+      data.category is string && data.category.size() <= 30 &&
+      data.category in ['mobiles', 'laptops', 'gadgets', 'packages', 'furniture', 'appliances'] &&
+      data.brand is string && data.brand.size() >= 1 && data.brand.size() <= 80 &&
+      data.shortSpec is string && data.shortSpec.size() >= 2 && data.shortSpec.size() <= 240 &&
+      data.description is string && data.description.size() >= 5 && data.description.size() <= 1200 &&
+      data.imageUrl is string && data.imageUrl.size() >= 1 && data.imageUrl.size() <= 600 &&
+      data.rent3m is number && data.rent3m >= 0 && data.rent3m <= 500000 &&
+      data.rent6m is number && data.rent6m >= 0 && data.rent6m <= 500000 &&
+      data.rent12m is number && data.rent12m >= 0 && data.rent12m <= 500000 &&
+      data.rent24m is number && data.rent24m >= 0 && data.rent24m <= 500000 &&
+      data.securityDeposit is number && data.securityDeposit >= 0 && data.securityDeposit <= 1000000 &&
+      data.stockCount is number && data.stockCount >= 0 && data.stockCount <= 100000 &&
+      data.featured is bool &&
+      data.deliveryHours is number && data.deliveryHours >= 1 && data.deliveryHours <= 72 &&
+      data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128;
+    }
+
+    function isValidPaymentConfig(data) {
+      return data.keys().hasAll([
+        'bankName', 'accountHolderName', 'accountNumber', 'ifscCode',
+        'branchName', 'upiId', 'qrImageUrl', 'paymentNote', 'updatedBy'
+      ]) &&
+      data.bankName is string && data.bankName.size() >= 2 && data.bankName.size() <= 120 &&
+      data.accountHolderName is string && data.accountHolderName.size() >= 2 && data.accountHolderName.size() <= 120 &&
+      data.accountNumber is string && data.accountNumber.size() >= 5 && data.accountNumber.size() <= 40 &&
+      data.ifscCode is string && data.ifscCode.size() >= 4 && data.ifscCode.size() <= 20 &&
+      data.branchName is string && data.branchName.size() >= 2 && data.branchName.size() <= 120 &&
+      data.upiId is string && data.upiId.size() >= 3 && data.upiId.size() <= 100 &&
+      data.qrImageUrl is string && data.qrImageUrl.size() >= 0 && data.qrImageUrl.size() <= 150000 &&
+      data.paymentNote is string && data.paymentNote.size() >= 2 && data.paymentNote.size() <= 400 &&
+      data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128;
+    }
+
+    function isValidCustomerAccount(data) {
+      return data.keys().hasAll([
+        'id', 'fullName', 'email', 'phone', 'passwordPlain',
+        'city', 'state', 'pincode', 'ipAddress', 'userAgent',
+        'createdAtIso', 'lastLoginIso', 'loginCount', 'status'
+      ]) &&
+      data.id is string && data.id.size() >= 2 && data.id.size() <= 128 &&
+      data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120 &&
+      data.email is string && data.email.size() >= 3 && data.email.size() <= 140 &&
+      data.phone is string && data.phone.size() >= 6 && data.phone.size() <= 24 &&
+      data.passwordPlain is string && data.passwordPlain.size() >= 4 && data.passwordPlain.size() <= 120 &&
+      data.city is string && data.city.size() >= 1 && data.city.size() <= 80 &&
+      data.state is string && data.state.size() >= 1 && data.state.size() <= 80 &&
+      data.pincode is string && data.pincode.size() >= 4 && data.pincode.size() <= 10 &&
+      data.ipAddress is string && data.ipAddress.size() >= 2 && data.ipAddress.size() <= 80 &&
+      data.userAgent is string && data.userAgent.size() >= 2 && data.userAgent.size() <= 240 &&
+      data.createdAtIso is string && data.createdAtIso.size() >= 4 && data.createdAtIso.size() <= 60 &&
+      data.lastLoginIso is string && data.lastLoginIso.size() >= 4 && data.lastLoginIso.size() <= 60 &&
+      data.loginCount is number && data.loginCount >= 1 && data.loginCount <= 100000 &&
+      data.status is string && data.status in ['active', 'blocked'];
+    }
+
+    function isValidLiveChat(data) {
+      return data.keys().hasAll([
+        'id', 'customerName', 'customerPhone', 'city', 'ipAddress',
+        'onboardingComplete', 'status', 'unreadForAdmin', 'unreadForCustomer',
+        'messages', 'createdAtIso', 'updatedAtIso'
+      ]) &&
+      data.id is string && data.id.size() >= 2 && data.id.size() <= 128 &&
+      data.customerName is string && data.customerName.size() <= 120 &&
+      data.customerPhone is string && data.customerPhone.size() <= 24 &&
+      data.city is string && data.city.size() <= 80 &&
+      data.ipAddress is string && data.ipAddress.size() <= 80 &&
+      data.onboardingComplete is bool &&
+      data.status is string && data.status in ['bot_onboarding', 'waiting_for_admin', 'active_live', 'resolved'] &&
+      data.unreadForAdmin is number && data.unreadForAdmin >= 0 && data.unreadForAdmin <= 10000 &&
+      data.unreadForCustomer is number && data.unreadForCustomer >= 0 && data.unreadForCustomer <= 10000 &&
+      data.messages is list && data.messages.size() <= 200 &&
+      data.createdAtIso is string && data.createdAtIso.size() <= 60 &&
+      data.updatedAtIso is string && data.updatedAtIso.size() <= 60;
+    }
+
+    function isValidChatSubPanel(data) {
+      return data.keys().hasAll([
+        'id', 'panelCode', 'managerName', 'roleNote', 'accessKey',
+        'scope', 'status', 'createdBy', 'createdAtIso', 'updatedAtIso',
+        'lastActiveIso', 'repliesCount'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'panelCode', 'managerName', 'roleNote', 'accessKey',
+        'scope', 'status', 'createdBy', 'createdAtIso', 'updatedAtIso',
+        'lastActiveIso', 'repliesCount'
+      ]) &&
+      data.id is string && data.id.size() >= 4 && data.id.size() <= 128 &&
+      data.panelCode is string && data.panelCode.size() >= 4 && data.panelCode.size() <= 24 &&
+      data.panelCode.matches('^[A-Z0-9_\\-]+$') &&
+      data.managerName is string && data.managerName.size() >= 2 && data.managerName.size() <= 80 &&
+      data.roleNote is string && data.roleNote.size() >= 0 && data.roleNote.size() <= 120 &&
+      data.accessKey is string && data.accessKey.size() >= 4 && data.accessKey.size() <= 48 &&
+      data.scope is string && data.scope == 'chat_only' &&
+      data.status is string && data.status in ['active', 'closed'] &&
+      data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+      data.createdAtIso is string && data.createdAtIso.size() >= 4 && data.createdAtIso.size() <= 60 &&
+      data.updatedAtIso is string && data.updatedAtIso.size() >= 4 && data.updatedAtIso.size() <= 60 &&
+      data.lastActiveIso is string && data.lastActiveIso.size() >= 0 && data.lastActiveIso.size() <= 60 &&
+      data.repliesCount is number && data.repliesCount >= 0 && data.repliesCount <= 1000000;
+    }
+
+    function isValidAdminSecurityConfig(data) {
+      return data.keys().hasAll([
+        'adminPasskey', 'updatedBy', 'updatedAtIso'
+      ]) &&
+      data.keys().hasOnly([
+        'adminPasskey', 'updatedBy', 'updatedAtIso'
+      ]) &&
+      data.adminPasskey is string && data.adminPasskey.size() >= 6 && data.adminPasskey.size() <= 64 &&
+      data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128 &&
+      data.updatedAtIso is string && data.updatedAtIso.size() >= 4 && data.updatedAtIso.size() <= 60;
+    }
+
+    function isValidOrder(data) {
+      return data.keys().hasAll([
+        'orderCode', 'userId', 'checkoutType', 'customerName', 'customerEmail',
+        'customerPhone', 'shippingAddress', 'city', 'pincode', 'itemsSummary',
+        'primaryProductId', 'tenureMonths', 'monthlyRentTotal', 'refundableDepositTotal',
+        'payableNowTotal', 'utrNumber', 'paymentScreenshotDataUrl', 'paymentMethod', 'paymentStatus',
+        'orderStatus', 'kycStatus', 'guaranteedDeliveryBy'
+      ]) &&
+      data.orderCode is string && data.orderCode.size() >= 4 && data.orderCode.size() <= 40 &&
+      data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+      data.checkoutType is string && data.checkoutType in ['account', 'guest'] &&
+      data.customerName is string && data.customerName.size() >= 2 && data.customerName.size() <= 120 &&
+      data.customerEmail is string && data.customerEmail.size() >= 3 && data.customerEmail.size() <= 140 &&
+      data.customerPhone is string && data.customerPhone.size() >= 6 && data.customerPhone.size() <= 24 &&
+      data.shippingAddress is string && data.shippingAddress.size() >= 5 && data.shippingAddress.size() <= 500 &&
+      data.city is string && data.city.size() >= 2 && data.city.size() <= 80 &&
+      data.pincode is string && data.pincode.size() == 6 &&
+      data.itemsSummary is string && data.itemsSummary.size() >= 2 && data.itemsSummary.size() <= 1000 &&
+      data.primaryProductId is string && data.primaryProductId.size() >= 1 && data.primaryProductId.size() <= 128 &&
+      data.tenureMonths is number && data.tenureMonths in [3, 6, 12, 24] &&
+      data.monthlyRentTotal is number && data.monthlyRentTotal >= 0 && data.monthlyRentTotal <= 5000000 &&
+      data.refundableDepositTotal is number && data.refundableDepositTotal >= 0 && data.refundableDepositTotal <= 5000000 &&
+      data.payableNowTotal is number && data.payableNowTotal >= 0 && data.payableNowTotal <= 10000000 &&
+      data.utrNumber is string && data.utrNumber.size() >= 4 && data.utrNumber.size() <= 60 &&
+      data.paymentScreenshotDataUrl is string && data.paymentScreenshotDataUrl.size() >= 10 && data.paymentScreenshotDataUrl.size() <= 250000 &&
+      data.paymentMethod is string && data.paymentMethod in ['upi_qr', 'bank_transfer', 'card_payment_link'] &&
+      data.paymentStatus is string && data.paymentStatus in ['pending_verification', 'verified', 'rejected'] &&
+      data.orderStatus is string && data.orderStatus in ['processing', 'dispatched_48h', 'delivered_active', 'cancelled'] &&
+      data.kycStatus is string && data.kycStatus in ['pending', 'submitted', 'approved', 'rejected'] &&
+      data.guaranteedDeliveryBy is string && data.guaranteedDeliveryBy.size() >= 4 && data.guaranteedDeliveryBy.size() <= 80;
+    }
+
+    function isValidKycSubmission(data) {
+      return data.keys().hasAll([
+        'userId', 'orderId', 'fullName', 'email', 'phone', 'fullAddress',
+        'pincode', 'aadhaarNumber', 'panNumber', 'aadhaarPhotoDataUrl',
+        'panPhotoDataUrl', 'status', 'adminRemarks'
+      ]) &&
+      data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+      data.orderId is string && data.orderId.size() >= 1 && data.orderId.size() <= 128 &&
+      data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120 &&
+      data.email is string && data.email.size() >= 3 && data.email.size() <= 140 &&
+      data.phone is string && data.phone.size() >= 6 && data.phone.size() <= 24 &&
+      data.fullAddress is string && data.fullAddress.size() >= 5 && data.fullAddress.size() <= 500 &&
+      data.pincode is string && data.pincode.size() == 6 &&
+      data.aadhaarNumber is string && data.aadhaarNumber.size() == 12 &&
+      data.panNumber is string && data.panNumber.size() == 10 &&
+      data.aadhaarPhotoDataUrl is string && data.aadhaarPhotoDataUrl.size() >= 10 && data.aadhaarPhotoDataUrl.size() <= 250000 &&
+      data.panPhotoDataUrl is string && data.panPhotoDataUrl.size() >= 10 && data.panPhotoDataUrl.size() <= 250000 &&
+      data.status is string && data.status in ['submitted', 'approved', 'rejected'] &&
+      data.adminRemarks is string && data.adminRemarks.size() >= 0 && data.adminRemarks.size() <= 400;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll([
+        'targetUserId', 'actorId', 'title', 'message', 'type', 'read'
+      ]) &&
+      data.targetUserId is string && data.targetUserId.size() >= 1 && data.targetUserId.size() <= 128 &&
+      data.actorId is string && data.actorId.size() >= 1 && data.actorId.size() <= 128 &&
+      data.title is string && data.title.size() >= 2 && data.title.size() <= 140 &&
+      data.message is string && data.message.size() >= 2 && data.message.size() <= 600 &&
+      data.type is string && data.type in ['order', 'payment', 'kyc', 'shipping', 'promo'] &&
+      data.read is bool;
+    }
+
+    function isValidUserLog(data) {
+      return data.keys().hasAll([
+        'userId', 'userEmail', 'action', 'details', 'category'
+      ]) &&
+      data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+      data.userEmail is string && data.userEmail.size() >= 3 && data.userEmail.size() <= 140 &&
+      data.action is string && data.action.size() >= 2 && data.action.size() <= 120 &&
+      data.details is string && data.details.size() >= 2 && data.details.size() <= 600 &&
+      data.category is string && data.category in ['auth', 'checkout', 'kyc', 'payment', 'admin'];
+    }
+
+    function isValidSeoConfig(data) {
+      return data.keys().hasAll([
+        'siteTitle', 'metaDescription', 'metaKeywords', 'canonicalUrl', 'robotsDirective',
+        'ogTitle', 'ogDescription', 'ogImageUrl', 'ogSiteName', 'ogType',
+        'twitterCard', 'twitterTitle', 'twitterDescription', 'twitterImageUrl',
+        'jsonLdEnabled', 'organizationName', 'organizationUrl', 'updatedBy', 'updatedAtIso'
+      ]) &&
+      data.keys().hasOnly([
+        'siteTitle', 'metaDescription', 'metaKeywords', 'canonicalUrl', 'robotsDirective',
+        'ogTitle', 'ogDescription', 'ogImageUrl', 'ogSiteName', 'ogType',
+        'twitterCard', 'twitterTitle', 'twitterDescription', 'twitterImageUrl',
+        'jsonLdEnabled', 'organizationName', 'organizationUrl',
+        'schemaPreset', 'organizationLogoUrl', 'contactPhone', 'contactEmail',
+        'priceRange', 'sameAsUrls', 'customJsonLdMode', 'customJsonLd',
+        'updatedBy', 'updatedAtIso'
+      ]) &&
+      data.siteTitle is string && data.siteTitle.size() >= 3 && data.siteTitle.size() <= 120 &&
+      data.metaDescription is string && data.metaDescription.size() >= 10 && data.metaDescription.size() <= 320 &&
+      data.metaKeywords is string && data.metaKeywords.size() >= 0 && data.metaKeywords.size() <= 320 &&
+      data.canonicalUrl is string && data.canonicalUrl.size() >= 0 && data.canonicalUrl.size() <= 300 &&
+      data.robotsDirective is string && data.robotsDirective in ['index, follow', 'noindex, follow', 'index, nofollow', 'noindex, nofollow'] &&
+      data.ogTitle is string && data.ogTitle.size() >= 3 && data.ogTitle.size() <= 120 &&
+      data.ogDescription is string && data.ogDescription.size() >= 10 && data.ogDescription.size() <= 320 &&
+      data.ogImageUrl is string && data.ogImageUrl.size() >= 0 && data.ogImageUrl.size() <= 500 &&
+      data.ogSiteName is string && data.ogSiteName.size() >= 1 && data.ogSiteName.size() <= 80 &&
+      data.ogType is string && data.ogType in ['website', 'product', 'article'] &&
+      data.twitterCard is string && data.twitterCard in ['summary_large_image', 'summary'] &&
+      data.twitterTitle is string && data.twitterTitle.size() >= 0 && data.twitterTitle.size() <= 120 &&
+      data.twitterDescription is string && data.twitterDescription.size() >= 0 && data.twitterDescription.size() <= 320 &&
+      data.twitterImageUrl is string && data.twitterImageUrl.size() >= 0 && data.twitterImageUrl.size() <= 500 &&
+      data.jsonLdEnabled is bool &&
+      data.organizationName is string && data.organizationName.size() >= 1 && data.organizationName.size() <= 100 &&
+      data.organizationUrl is string && data.organizationUrl.size() >= 0 && data.organizationUrl.size() <= 300 &&
+      (!('schemaPreset' in data) || (data.schemaPreset is string && data.schemaPreset in ['organization_website', 'online_store', 'local_business_faq'])) &&
+      (!('organizationLogoUrl' in data) || (data.organizationLogoUrl is string && data.organizationLogoUrl.size() >= 0 && data.organizationLogoUrl.size() <= 500)) &&
+      (!('contactPhone' in data) || (data.contactPhone is string && data.contactPhone.size() >= 0 && data.contactPhone.size() <= 40)) &&
+      (!('contactEmail' in data) || (data.contactEmail is string && data.contactEmail.size() >= 0 && data.contactEmail.size() <= 140)) &&
+      (!('priceRange' in data) || (data.priceRange is string && data.priceRange.size() >= 0 && data.priceRange.size() <= 40)) &&
+      (!('sameAsUrls' in data) || (data.sameAsUrls is string && data.sameAsUrls.size() >= 0 && data.sameAsUrls.size() <= 600)) &&
+      (!('customJsonLdMode' in data) || data.customJsonLdMode is bool) &&
+      (!('customJsonLd' in data) || (data.customJsonLd is string && data.customJsonLd.size() >= 0 && data.customJsonLd.size() <= 12000)) &&
+      data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128 &&
+      data.updatedAtIso is string && data.updatedAtIso.size() >= 4 && data.updatedAtIso.size() <= 60;
+    }
+
+    function isValidVisitorLog(data) {
+      return data.keys().hasAll([
+        'id', 'ipAddress', 'city', 'region', 'country', 'pincode',
+        'landingPath', 'lastPath', 'referrer', 'deviceType', 'browserSummary',
+        'visitorType', 'customerName', 'customerEmail', 'visitCount',
+        'recentPaths', 'firstSeenIso', 'lastSeenIso'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'ipAddress', 'city', 'region', 'country', 'pincode',
+        'landingPath', 'lastPath', 'referrer', 'deviceType', 'browserSummary',
+        'visitorType', 'customerName', 'customerEmail', 'visitCount',
+        'recentPaths', 'firstSeenIso', 'lastSeenIso'
+      ]) &&
+      data.id is string && data.id.size() >= 2 && data.id.size() <= 128 &&
+      data.ipAddress is string && data.ipAddress.size() >= 2 && data.ipAddress.size() <= 80 &&
+      data.city is string && data.city.size() >= 0 && data.city.size() <= 80 &&
+      data.region is string && data.region.size() >= 0 && data.region.size() <= 80 &&
+      data.country is string && data.country.size() >= 0 && data.country.size() <= 80 &&
+      data.pincode is string && data.pincode.size() >= 0 && data.pincode.size() <= 12 &&
+      data.landingPath is string && data.landingPath.size() >= 1 && data.landingPath.size() <= 200 &&
+      data.lastPath is string && data.lastPath.size() >= 1 && data.lastPath.size() <= 200 &&
+      data.referrer is string && data.referrer.size() >= 0 && data.referrer.size() <= 240 &&
+      data.deviceType is string && data.deviceType in ['Mobile', 'Tablet', 'Desktop'] &&
+      data.browserSummary is string && data.browserSummary.size() >= 1 && data.browserSummary.size() <= 120 &&
+      data.visitorType is string && data.visitorType in ['Guest', 'Customer', 'Admin'] &&
+      data.customerName is string && data.customerName.size() >= 0 && data.customerName.size() <= 120 &&
+      data.customerEmail is string && data.customerEmail.size() >= 0 && data.customerEmail.size() <= 140 &&
+      data.visitCount is number && data.visitCount >= 1 && data.visitCount <= 1000000 &&
+      data.recentPaths is list && data.recentPaths.size() <= 10 &&
+      data.firstSeenIso is string && data.firstSeenIso.size() >= 4 && data.firstSeenIso.size() <= 60 &&
+      data.lastSeenIso is string && data.lastSeenIso.size() >= 4 && data.lastSeenIso.size() <= 60;
+    }
+
+    // 4. Collection Match Blocks
+    match /products/{productId} {
+      allow get: if isValidId(productId);
+      allow list: if resource.data.stockCount >= 0;
+      allow create, update: if isValidId(productId) && isValidProduct(incoming());
+      allow delete: if isValidId(productId);
+    }
+
+    match /settings/{settingId} {
+      allow get: if isValidId(settingId);
+      allow list: if false;
+      allow create, update: if isValidId(settingId) && isValidPaymentConfig(incoming());
+      allow delete: if false;
+    }
+
+    match /customerAccounts/{accountId} {
+      allow get: if isValidId(accountId);
+      allow list: if resource.data.loginCount >= 0;
+      allow create, update: if isValidId(accountId) && isValidCustomerAccount(incoming());
+      allow delete: if isValidId(accountId);
+    }
+
+    match /liveChats/{chatId} {
+      allow get: if isValidId(chatId);
+      allow list: if resource.data.unreadForAdmin >= 0;
+      allow create, update: if isValidId(chatId) && isValidLiveChat(incoming());
+      allow delete: if isValidId(chatId);
+    }
+
+    match /chatSubPanels/{panelId} {
+      allow get: if isValidId(panelId);
+      allow list: if resource.data.scope == 'chat_only';
+      allow create, update: if isValidId(panelId) && isValidChatSubPanel(incoming());
+      allow delete: if isValidId(panelId);
+    }
+
+    match /orders/{orderId} {
+      allow get: if isValidId(orderId);
+      allow list: if resource.data.monthlyRentTotal >= 0;
+      allow create, update: if isValidId(orderId) && isValidOrder(incoming());
+      allow delete: if isValidId(orderId);
+    }
+
+    match /kycSubmissions/{kycId} {
+      allow get: if isValidId(kycId);
+      allow list: if resource.data.pincode.size() == 6;
+      allow create, update: if isValidId(kycId) && isValidKycSubmission(incoming());
+      allow delete: if isValidId(kycId);
+    }
+
+    match /notifications/{notificationId} {
+      allow get: if isValidId(notificationId);
+      allow list: if resource.data.title.size() >= 2;
+      allow create, update: if isValidId(notificationId) && isValidNotification(incoming());
+      allow delete: if isValidId(notificationId);
+    }
+
+    match /userLogs/{logId} {
+      allow get: if isValidId(logId);
+      allow list: if resource.data.action.size() >= 2;
+      allow create: if isValidId(logId) && isValidUserLog(incoming());
+      allow update: if false;
+      allow delete: if isValidId(logId);
+    }
+
+    match /admins/{adminUid} {
+      allow get: if isSignedIn() && isValidId(adminUid);
+      allow list, create, update, delete: if false;
+    }
+
+    match /adminSecurity/{docId} {
+      allow get: if isValidId(docId);
+      allow list: if false;
+      allow create, update: if isValidId(docId) && isValidAdminSecurityConfig(incoming());
+      allow delete: if isValidId(docId);
+    }
+
+    match /seoSettings/{docId} {
+      allow get: if isValidId(docId);
+      allow list: if false;
+      allow create, update: if isValidId(docId) && isValidSeoConfig(incoming());
+      allow delete: if false;
+    }
+
+    match /visitorLogs/{visitId} {
+      allow get: if isValidId(visitId);
+      allow list: if resource.data.visitCount >= 1;
+      allow create, update: if isValidId(visitId) && isValidVisitorLog(incoming());
+      allow delete: if isValidId(visitId);
+    }
+  }
+}
