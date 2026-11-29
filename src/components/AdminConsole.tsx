@@ -39,6 +39,8 @@ import {
   Menu,
   IndianRupee,
   LogOut,
+  SlidersHorizontal,
+  Truck,
 } from 'lucide-react';
 import {
   CustomerAccountRecord,
@@ -80,6 +82,16 @@ import {
   formatFileSize,
 } from '../utils/imageDownloadHelpers';
 import { formatPaymentMethodLabel } from '../utils/checkoutHelpers';
+import {
+  AdminOrderUpdatePayload,
+  INDIAN_STATES_AND_UTS,
+  computeOrderTrackingProgress,
+  formatCityAndState,
+  getTrackingStageMeta,
+  inferDefaultTrackingStage,
+  inferIndianStateFromCity,
+} from '../utils/orderTrackingHelpers';
+import { AdminOrderUpdateModal } from './AdminOrderUpdateModal';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 const MAX_BRUTE_FORCE_ATTEMPTS = 5;
@@ -111,7 +123,7 @@ interface AdminConsoleProps {
   onSavePaymentConfig: (config: PaymentConfigData) => Promise<void>;
   onAdminUpdateOrder: (
     orderId: string,
-    updates: Partial<Pick<RentalOrder, 'paymentStatus' | 'orderStatus' | 'kycStatus'>>,
+    updates: AdminOrderUpdatePayload,
     targetUserId: string,
     orderCode: string
   ) => Promise<void>;
@@ -259,6 +271,14 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
   const [editingProduct, setEditingProduct] = useState<RentalProduct | null>(null);
   const [isCreatingProduct, setIsCreatingProduct] = useState(false);
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
+
+  // Admin Orders search, filter & status/state editor modal state
+  const [editingOrder, setEditingOrder] = useState<RentalOrder | null>(null);
+  const [orderSearchQuery, setOrderSearchQuery] = useState<string>('');
+  const [orderStatusFilter, setOrderStatusFilter] = useState<'all' | RentalOrder['orderStatus']>(
+    'all'
+  );
+  const [orderStateFilter, setOrderStateFilter] = useState<string>('all');
 
   // Admin Live Chat state + Multi-Customer Floating Widget Dock
   const [selectedChatId, setSelectedChatId] = useState<string>(liveChats[0]?.id || '');
@@ -1526,186 +1546,363 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
       )}
 
       {/* TAB 2: CUSTOMER ORDERS, PAYMENTS & 48H SHIPPING */}
-      {activeTab === 'orders' && (
-        <div className="space-y-4">
-          {orders.length === 0 ? (
-            <div className="p-8 rounded-xl bg-white border border-slate-200 text-center text-sm text-slate-500">
-              No customer orders yet. Place a test order from the storefront (Account or Guest Checkout) to manage it here.
+      {activeTab === 'orders' && (() => {
+        const queryLower = orderSearchQuery.trim().toLowerCase();
+        const filteredOrders = orders.filter((order) => {
+          const resolvedState = order.deliveryState || inferIndianStateFromCity(order.city);
+          if (orderStatusFilter !== 'all' && order.orderStatus !== orderStatusFilter) {
+            return false;
+          }
+          if (
+            orderStateFilter !== 'all' &&
+            resolvedState.toLowerCase() !== orderStateFilter.toLowerCase()
+          ) {
+            return false;
+          }
+          if (!queryLower) return true;
+          const haystack = [
+            order.orderCode,
+            order.customerName,
+            order.customerPhone,
+            order.customerEmail,
+            order.utrNumber,
+            order.city,
+            resolvedState,
+            order.pincode,
+            order.trackingLocation || '',
+            order.itemsSummary,
+          ]
+            .join(' ')
+            .toLowerCase();
+          return haystack.includes(queryLower);
+        });
+
+        return (
+          <div className="space-y-4">
+            {/* Search, Status & Delivery State Filter Bar */}
+            <div className="p-4 rounded-xl bg-white border border-slate-200 flex flex-col lg:flex-row lg:items-center gap-3">
+              <div className="relative flex-1 min-w-0">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={orderSearchQuery}
+                  onChange={(e) => setOrderSearchQuery(e.target.value)}
+                  placeholder="Search Order ID, customer, phone, UTR, city, or state..."
+                  aria-label="Search customer orders"
+                  className="w-full pl-10 pr-3.5 py-2 rounded-lg border border-slate-300 bg-white text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#DC3226] focus:outline-none"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                <select
+                  aria-label="Filter orders by fulfillment status"
+                  value={orderStatusFilter}
+                  onChange={(e) =>
+                    setOrderStatusFilter(e.target.value as 'all' | RentalOrder['orderStatus'])
+                  }
+                  className="px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-700 focus:border-[#DC3226] focus:outline-none"
+                >
+                  <option value="all">All Statuses</option>
+                  <option value="processing">Processing</option>
+                  <option value="dispatched_48h">Dispatched (48h Express)</option>
+                  <option value="delivered_active">Delivered &amp; Active</option>
+                  <option value="cancelled">Cancelled</option>
+                </select>
+
+                <select
+                  aria-label="Filter orders by delivery state"
+                  value={orderStateFilter}
+                  onChange={(e) => setOrderStateFilter(e.target.value)}
+                  className="px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-700 focus:border-[#DC3226] focus:outline-none max-w-[200px]"
+                >
+                  <option value="all">All States</option>
+                  {INDIAN_STATES_AND_UTS.map((stateName) => (
+                    <option key={stateName} value={stateName}>
+                      {stateName}
+                    </option>
+                  ))}
+                </select>
+
+                <span className="text-xs text-slate-500 font-medium tabular-nums whitespace-nowrap">
+                  {filteredOrders.length} of {orders.length} orders
+                </span>
+              </div>
             </div>
-          ) : (
-            orders.map((order) => (
-              <div
-                key={order.id}
-                className="p-5 rounded-xl bg-white border border-slate-200 space-y-4"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-3">
-                  <div>
-                    <span className="font-mono text-sm font-bold text-slate-900">
-                      {order.orderCode}
-                    </span>
-                    <span className="mx-2 text-slate-300">·</span>
-                    <span className="text-xs font-semibold text-slate-700">
-                      {order.customerName} ({order.customerEmail} · {order.customerPhone})
-                    </span>
-                    <span className="mx-2 text-slate-300">·</span>
-                    <span className="text-xs text-slate-500 uppercase">
-                      {order.checkoutType} checkout
-                    </span>
-                  </div>
-                  <div className="text-xs font-mono text-teal-700 font-semibold">
-                    Guaranteed 48h Delivery: {order.guaranteedDeliveryBy}
-                  </div>
-                </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
-                  <div className="p-3 rounded-lg bg-slate-50 space-y-1">
-                    <div className="text-slate-500 font-medium">Ordered Rental Items</div>
-                    <div className="font-semibold text-slate-900">{order.itemsSummary}</div>
-                    <div className="font-mono text-slate-700">
-                      Tenure: {order.tenureMonths}M · Rent: ₹
-                      {order.monthlyRentTotal.toLocaleString('en-IN')}/mo · Paid Today: ₹
-                      {order.payableNowTotal.toLocaleString('en-IN')}
-                    </div>
-                  </div>
+            {orders.length === 0 ? (
+              <div className="p-8 rounded-xl bg-white border border-slate-200 text-center text-sm text-slate-500">
+                No customer orders yet. Place a test order from the storefront (Account or Guest
+                Checkout) to manage it here.
+              </div>
+            ) : filteredOrders.length === 0 ? (
+              <div className="p-8 rounded-xl bg-white border border-slate-200 text-center space-y-2">
+                <p className="text-sm font-semibold text-slate-800">
+                  No orders match your current search or state filter.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOrderSearchQuery('');
+                    setOrderStatusFilter('all');
+                    setOrderStateFilter('all');
+                  }}
+                  className="text-xs font-semibold text-[#DC3226] hover:underline"
+                >
+                  Reset order filters
+                </button>
+              </div>
+            ) : (
+              filteredOrders.map((order) => {
+                const resolvedState = order.deliveryState || inferIndianStateFromCity(order.city);
+                const resolvedStage = inferDefaultTrackingStage(order);
+                const stageMeta = getTrackingStageMeta(resolvedStage);
+                const trackingSummary = computeOrderTrackingProgress(order);
 
-                  <div className="p-3 rounded-lg bg-slate-50 space-y-1">
-                    <div className="text-slate-500 font-medium">
-                      Delivery Address & All-India Pincode
-                    </div>
-                    <div className="font-semibold text-slate-900">{order.shippingAddress}</div>
-                    <div className="font-mono text-slate-700">
-                      City: {order.city} · Pincode: <strong>{order.pincode}</strong>
-                    </div>
-                  </div>
-
-                  <div className="p-3 rounded-lg bg-slate-50 space-y-1.5">
-                    <div className="text-slate-500 font-medium">
-                      UTR & Payment Proof ({formatPaymentMethodLabel(order.paymentMethod)})
-                    </div>
-                    <div className="flex items-center justify-between gap-2">
-                      <div>
-                        <div className="font-mono font-bold text-slate-900">
-                          UTR: {order.utrNumber}
-                        </div>
-                        <div className="text-slate-700">
-                          Payment: <strong className="uppercase">{order.paymentStatus}</strong> ·
-                          KYC: <strong className="uppercase">{order.kycStatus}</strong>
-                        </div>
+                return (
+                  <div
+                    key={order.id}
+                    className="p-5 rounded-xl bg-white border border-slate-200 space-y-4"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
+                      <div className="min-w-0">
+                        <span className="font-mono text-sm font-bold text-slate-900">
+                          {order.orderCode}
+                        </span>
+                        <span className="mx-2 text-slate-300">·</span>
+                        <span className="text-xs font-semibold text-slate-700">
+                          {order.customerName} ({order.customerEmail} · {order.customerPhone})
+                        </span>
+                        <span className="mx-2 text-slate-300">·</span>
+                        <span className="text-xs text-slate-500 uppercase">
+                          {order.checkoutType} checkout
+                        </span>
                       </div>
-                      {order.paymentScreenshotDataUrl && (
-                        <img
-                          src={order.paymentScreenshotDataUrl}
-                          alt="Customer Payment Screenshot"
-                          referrerPolicy="no-referrer"
-                          onClick={() => setInspectedOrderPayment(order)}
-                          className="w-20 h-14 object-cover rounded border border-slate-300 cursor-pointer hover:opacity-90 shrink-0"
-                        />
+                      <div className="flex flex-wrap items-center gap-3 shrink-0">
+                        <span className="text-xs font-mono text-teal-700 font-semibold">
+                          ETA: {order.guaranteedDeliveryBy}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setEditingOrder(order)}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#DC3226] hover:bg-[#B82218] text-white text-xs font-semibold transition-colors whitespace-nowrap"
+                        >
+                          <SlidersHorizontal className="w-3.5 h-3.5" />
+                          <span>Update Status &amp; State</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Live Tracking State & Hub Strip */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 bg-slate-50/80 border border-slate-100 rounded-lg px-3.5 py-2.5">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                        <Truck className="w-3.5 h-3.5 text-[#DC3226] shrink-0" />
+                        <span className="font-semibold text-slate-900">
+                          {stageMeta?.label || trackingSummary.stageLabel}
+                        </span>
+                        <span aria-hidden="true" className="text-slate-300">
+                          ·
+                        </span>
+                        <span className="font-mono font-semibold text-slate-800 tabular-nums">
+                          {trackingSummary.progressPercent}% progress
+                        </span>
+                        {trackingSummary.currentLocationLabel && (
+                          <>
+                            <span aria-hidden="true" className="text-slate-300">
+                              ·
+                            </span>
+                            <span className="inline-flex items-center gap-1 text-slate-700">
+                              <MapPin className="w-3 h-3 text-slate-400 shrink-0" />
+                              <span>{trackingSummary.currentLocationLabel}</span>
+                            </span>
+                          </>
+                        )}
+                      </div>
+                      {order.trackingNote && (
+                        <span className="text-slate-600 truncate max-w-full sm:max-w-md">
+                          Note: {order.trackingNote}
+                        </span>
                       )}
                     </div>
-                  </div>
-                </div>
 
-                {/* Admin Action Bar for Payment & 48h Dispatch */}
-                <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100 text-xs">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-slate-500 font-medium">Payment Verification:</span>
-                    {order.paymentScreenshotDataUrl && (
-                      <>
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+                      <div className="p-3 rounded-lg bg-slate-50 space-y-1">
+                        <div className="text-slate-500 font-medium">Ordered Rental Items</div>
+                        <div className="font-semibold text-slate-900">{order.itemsSummary}</div>
+                        <div className="font-mono text-slate-700">
+                          Tenure: {order.tenureMonths}M · Rent: ₹
+                          {order.monthlyRentTotal.toLocaleString('en-IN')}/mo · Paid Today: ₹
+                          {order.payableNowTotal.toLocaleString('en-IN')}
+                        </div>
+                      </div>
+
+                      <div className="p-3 rounded-lg bg-slate-50 space-y-1">
+                        <div className="text-slate-500 font-medium">
+                          Delivery Address, State &amp; Pincode
+                        </div>
+                        <div className="font-semibold text-slate-900">{order.shippingAddress}</div>
+                        <div className="font-mono text-slate-700">
+                          {formatCityAndState(order.city, resolvedState)} · Pincode:{' '}
+                          <strong>{order.pincode}</strong>
+                        </div>
+                      </div>
+
+                      <div className="p-3 rounded-lg bg-slate-50 space-y-1.5">
+                        <div className="text-slate-500 font-medium">
+                          UTR &amp; Payment Proof ({formatPaymentMethodLabel(order.paymentMethod)})
+                        </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <div>
+                            <div className="font-mono font-bold text-slate-900">
+                              UTR: {order.utrNumber}
+                            </div>
+                            <div className="text-slate-700">
+                              Payment: <strong className="uppercase">{order.paymentStatus}</strong>{' '}
+                              · KYC: <strong className="uppercase">{order.kycStatus}</strong>
+                            </div>
+                          </div>
+                          {order.paymentScreenshotDataUrl && (
+                            <img
+                              src={order.paymentScreenshotDataUrl}
+                              alt="Customer Payment Screenshot"
+                              referrerPolicy="no-referrer"
+                              onClick={() => setInspectedOrderPayment(order)}
+                              className="w-20 h-14 object-cover rounded border border-slate-300 cursor-pointer hover:opacity-90 shrink-0"
+                            />
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Admin Quick Action Bar for Payment & 48h Dispatch */}
+                    <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100 text-xs">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-slate-500 font-medium">Quick Payment:</span>
+                        {order.paymentScreenshotDataUrl && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => setInspectedOrderPayment(order)}
+                              className="px-3 py-1.5 rounded-lg bg-slate-100 text-slate-800 font-semibold hover:bg-slate-200 flex items-center gap-1"
+                            >
+                              <Eye className="w-3.5 h-3.5" /> Inspect Receipt
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleDownloadOriginalFile(
+                                  order.paymentScreenshotDataUrl,
+                                  buildReceiptDownloadFilename(
+                                    order.orderCode,
+                                    order.utrNumber,
+                                    order.paymentScreenshotDataUrl
+                                  ),
+                                  `payment screenshot (${order.orderCode})`
+                                )
+                              }
+                              aria-label={`Download original payment screenshot for ${order.orderCode}`}
+                              className="px-3 py-1.5 rounded-lg bg-slate-900 text-white font-semibold hover:bg-slate-800 flex items-center gap-1.5 transition-colors"
+                            >
+                              <Download className="w-3.5 h-3.5" /> Download Original
+                            </button>
+                          </>
+                        )}
                         <button
                           type="button"
-                          onClick={() => setInspectedOrderPayment(order)}
-                          className="px-3 py-1.5 rounded-lg bg-slate-100 text-slate-800 font-semibold hover:bg-slate-200 flex items-center gap-1"
+                          onClick={() => {
+                            void onAdminUpdateOrder(
+                              order.id,
+                              { paymentStatus: 'verified' },
+                              order.userId,
+                              order.orderCode
+                            );
+                            showToast(
+                              `Verified payment UTR ${order.utrNumber} for ${order.orderCode}`
+                            );
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold hover:bg-emerald-700 flex items-center gap-1"
                         >
-                          <Eye className="w-3.5 h-3.5" /> Inspect Payment Screenshot
+                          <CheckCircle2 className="w-3.5 h-3.5" /> Verify UTR
                         </button>
                         <button
                           type="button"
-                          onClick={() =>
-                            void handleDownloadOriginalFile(
-                              order.paymentScreenshotDataUrl,
-                              buildReceiptDownloadFilename(
-                                order.orderCode,
-                                order.utrNumber,
-                                order.paymentScreenshotDataUrl
-                              ),
-                              `payment screenshot (${order.orderCode})`
-                            )
-                          }
-                          aria-label={`Download original payment screenshot for ${order.orderCode}`}
-                          className="px-3 py-1.5 rounded-lg bg-slate-900 text-white font-semibold hover:bg-slate-800 flex items-center gap-1.5 transition-colors"
+                          onClick={() => {
+                            void onAdminUpdateOrder(
+                              order.id,
+                              { paymentStatus: 'rejected' },
+                              order.userId,
+                              order.orderCode
+                            );
+                            showToast(`Marked payment rejected for ${order.orderCode}`);
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-red-50 text-red-700 border border-red-200 font-semibold hover:bg-red-100"
                         >
-                          <Download className="w-3.5 h-3.5" /> Download Original
+                          Reject UTR
                         </button>
-                      </>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onAdminUpdateOrder(
-                          order.id,
-                          { paymentStatus: 'verified' },
-                          order.userId,
-                          order.orderCode
-                        );
-                        showToast(`Verified payment UTR ${order.utrNumber} for ${order.orderCode}`);
-                      }}
-                      className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold hover:bg-emerald-700 flex items-center gap-1"
-                    >
-                      <CheckCircle2 className="w-3.5 h-3.5" /> Verify UTR Payment
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onAdminUpdateOrder(
-                          order.id,
-                          { paymentStatus: 'rejected' },
-                          order.userId,
-                          order.orderCode
-                        );
-                        showToast(`Marked payment rejected for ${order.orderCode}`);
-                      }}
-                      className="px-3 py-1.5 rounded-lg bg-red-50 text-red-700 border border-red-200 font-semibold hover:bg-red-100"
-                    >
-                      Reject UTR
-                    </button>
-                  </div>
+                      </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-slate-500 font-medium">48h Shipping Stage:</span>
-                    {(
-                      [
-                        { val: 'processing', label: 'Processing' },
-                        { val: 'dispatched_48h', label: 'Dispatch (48h Express)' },
-                        { val: 'delivered_active', label: 'Delivered & Active' },
-                        { val: 'cancelled', label: 'Cancel' },
-                      ] as const
-                    ).map((st) => (
-                      <button
-                        key={st.val}
-                        type="button"
-                        onClick={() => {
-                          onAdminUpdateOrder(
-                            order.id,
-                            { orderStatus: st.val },
-                            order.userId,
-                            order.orderCode
-                          );
-                          showToast(`Updated ${order.orderCode} status to ${st.label}`);
-                        }}
-                        className={`px-3 py-1.5 rounded-lg font-semibold border transition-colors ${
-                          order.orderStatus === st.val
-                            ? 'bg-slate-900 text-white border-slate-900'
-                            : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
-                        }`}
-                      >
-                        {st.label}
-                      </button>
-                    ))}
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-slate-500 font-medium">Quick Status:</span>
+                        {(
+                          [
+                            {
+                              val: 'processing',
+                              stage: 'kyc_qc_in_progress',
+                              label: 'Processing',
+                            },
+                            {
+                              val: 'dispatched_48h',
+                              stage: 'out_for_delivery',
+                              label: 'Dispatch (48h)',
+                            },
+                            {
+                              val: 'delivered_active',
+                              stage: 'delivered_installed',
+                              label: 'Delivered',
+                            },
+                            { val: 'cancelled', stage: 'cancelled', label: 'Cancel' },
+                          ] as const
+                        ).map((st) => (
+                          <button
+                            key={st.val}
+                            type="button"
+                            onClick={() => {
+                              void onAdminUpdateOrder(
+                                order.id,
+                                { orderStatus: st.val, trackingState: st.stage },
+                                order.userId,
+                                order.orderCode
+                              );
+                              showToast(`Updated ${order.orderCode} status to ${st.label}`);
+                            }}
+                            className={`px-3 py-1.5 rounded-lg font-semibold border transition-colors ${
+                              order.orderStatus === st.val
+                                ? 'bg-slate-900 text-white border-slate-900'
+                                : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                            }`}
+                          >
+                            {st.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
                   </div>
-                </div>
-              </div>
-            ))
-          )}
+                );
+              })
+            )}
+
+            {/* Admin Order Status & State Editor Modal */}
+            <AdminOrderUpdateModal
+              order={editingOrder}
+              onClose={() => setEditingOrder(null)}
+              onSave={async (orderId, updates, targetUserId, orderCode) => {
+                await onAdminUpdateOrder(orderId, updates, targetUserId, orderCode);
+                const stageLabel =
+                  getTrackingStageMeta(updates.trackingState)?.label ||
+                  updates.orderStatus ||
+                  'updated';
+                showToast(`Saved live order update for ${orderCode} (${stageLabel})`);
+              }}
+            />
 
           {/* Full-Screen Payment Screenshot Zoom Modal */}
           {inspectedOrderPayment && (
@@ -1824,8 +2021,9 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
               </div>
             </div>
           )}
-        </div>
-      )}
+          </div>
+        );
+      })()}
 
       {/* TAB 3: CUSTOMER KYC & DOCUMENT INSPECTOR (ADDRESS, AADHAAR PHOTO, PAN PHOTO) */}
       {activeTab === 'kyc' && (

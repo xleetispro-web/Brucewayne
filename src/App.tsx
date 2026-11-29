@@ -56,6 +56,7 @@ import {
   INITIAL_PRODUCTS,
   KycRecord,
   LiveChatSession,
+  OrderTrackingStage,
   PaymentConfigData,
   ProductCategory,
   RENTMOJO_LOGO_URL,
@@ -86,6 +87,11 @@ import {
   generateSamplePaymentScreenshotDataUrl,
 } from './utils/kycAndQrHelpers';
 import { formatDeliveryAvailabilityMessage } from './utils/chatHelpers';
+import {
+  AdminOrderUpdatePayload,
+  buildHumanOrderUpdateSummary,
+  getTrackingStageMeta,
+} from './utils/orderTrackingHelpers';
 import {
   filterCatalogProducts,
   getSubCategoriesForCategory,
@@ -1071,6 +1077,27 @@ export default function App() {
               orderStatus: data.orderStatus || 'processing',
               kycStatus: data.kycStatus || 'submitted',
               guaranteedDeliveryBy: String(data.guaranteedDeliveryBy || ''),
+              deliveryState:
+                typeof data.deliveryState === 'string' && data.deliveryState.trim()
+                  ? data.deliveryState.trim()
+                  : undefined,
+              trackingState:
+                typeof data.trackingState === 'string' &&
+                getTrackingStageMeta(data.trackingState as OrderTrackingStage)
+                  ? (data.trackingState as OrderTrackingStage)
+                  : undefined,
+              trackingLocation:
+                typeof data.trackingLocation === 'string' && data.trackingLocation.trim()
+                  ? data.trackingLocation.trim()
+                  : undefined,
+              trackingNote:
+                typeof data.trackingNote === 'string' && data.trackingNote.trim()
+                  ? data.trackingNote.trim()
+                  : undefined,
+              trackingUpdatedAtIso:
+                typeof data.trackingUpdatedAtIso === 'string' && data.trackingUpdatedAtIso.trim()
+                  ? data.trackingUpdatedAtIso.trim()
+                  : undefined,
               createdAtIso:
                 typeof data.createdAt?.toDate === 'function'
                   ? data.createdAt.toDate().toISOString()
@@ -2035,30 +2062,90 @@ export default function App() {
 
   const handleAdminUpdateOrder = async (
     orderId: string,
-    updates: Partial<Pick<RentalOrder, 'paymentStatus' | 'orderStatus' | 'kycStatus'>>,
+    updates: AdminOrderUpdatePayload,
     targetUserId: string,
     orderCode: string
   ) => {
-    setOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, ...updates } : o)));
+    const timestampIso = updates.trackingUpdatedAtIso || new Date().toISOString();
+    const enrichedUpdates: AdminOrderUpdatePayload = {
+      ...updates,
+      trackingUpdatedAtIso: timestampIso,
+    };
+
+    const existingOrder = orders.find((o) => o.id === orderId) || null;
+    setOrders((prev) =>
+      prev.map((o) => (o.id === orderId ? { ...o, ...enrichedUpdates } : o))
+    );
+
+    // Strip undefined fields before writing to Firestore
+    const firestorePatch: Record<string, unknown> = {
+      updatedAt: serverTimestamp(),
+    };
+    (Object.keys(enrichedUpdates) as Array<keyof AdminOrderUpdatePayload>).forEach((key) => {
+      const value = enrichedUpdates[key];
+      if (value !== undefined) {
+        firestorePatch[key] = value;
+      }
+    });
+
     try {
-      await updateDoc(doc(db, 'orders', orderId), {
-        ...updates,
-        updatedAt: serverTimestamp(),
-      });
+      await updateDoc(doc(db, 'orders', orderId), firestorePatch);
     } catch (err) {
-      console.warn('Update order cloud note:', err);
+      // If a demo/local order does not exist in Firestore yet, upsert full schema-valid doc so live tracking syncs
+      if (existingOrder) {
+        try {
+          const mergedOrder = { ...existingOrder, ...enrichedUpdates };
+          const fullDoc: Record<string, unknown> = {
+            orderCode: mergedOrder.orderCode,
+            userId: mergedOrder.userId,
+            checkoutType: mergedOrder.checkoutType,
+            customerName: mergedOrder.customerName,
+            customerEmail: mergedOrder.customerEmail,
+            customerPhone: mergedOrder.customerPhone,
+            shippingAddress: mergedOrder.shippingAddress,
+            city: mergedOrder.city,
+            pincode: mergedOrder.pincode,
+            itemsSummary: mergedOrder.itemsSummary,
+            primaryProductId: mergedOrder.primaryProductId,
+            tenureMonths: mergedOrder.tenureMonths,
+            monthlyRentTotal: mergedOrder.monthlyRentTotal,
+            refundableDepositTotal: mergedOrder.refundableDepositTotal,
+            payableNowTotal: mergedOrder.payableNowTotal,
+            utrNumber: mergedOrder.utrNumber,
+            paymentScreenshotDataUrl: mergedOrder.paymentScreenshotDataUrl,
+            paymentMethod: mergedOrder.paymentMethod,
+            paymentStatus: mergedOrder.paymentStatus,
+            orderStatus: mergedOrder.orderStatus,
+            kycStatus: mergedOrder.kycStatus,
+            guaranteedDeliveryBy: mergedOrder.guaranteedDeliveryBy,
+            createdAtIso: mergedOrder.createdAtIso,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          };
+          if (mergedOrder.deliveryState) fullDoc.deliveryState = mergedOrder.deliveryState;
+          if (mergedOrder.trackingState) fullDoc.trackingState = mergedOrder.trackingState;
+          if (mergedOrder.trackingLocation) fullDoc.trackingLocation = mergedOrder.trackingLocation;
+          if (mergedOrder.trackingNote) fullDoc.trackingNote = mergedOrder.trackingNote;
+          if (mergedOrder.trackingUpdatedAtIso) {
+            fullDoc.trackingUpdatedAtIso = mergedOrder.trackingUpdatedAtIso;
+          }
+          await setDoc(doc(db, 'orders', orderId), fullDoc, { merge: true });
+        } catch (upsertErr) {
+          console.warn('Update order cloud note:', upsertErr);
+        }
+      } else {
+        console.warn('Update order cloud note:', err);
+      }
     }
+
+    const humanSummary = buildHumanOrderUpdateSummary(enrichedUpdates, orderCode);
     await createAppNotification(
       targetUserId,
       `Order ${orderCode} Status Updated`,
-      `Admin updated your order ${orderCode}: ${JSON.stringify(updates)}`,
-      updates.orderStatus ? 'shipping' : 'payment'
+      humanSummary,
+      enrichedUpdates.orderStatus || enrichedUpdates.trackingState ? 'shipping' : 'payment'
     );
-    await recordActivityLog(
-      `Admin Updated Order ${orderCode}`,
-      `Changes: ${JSON.stringify(updates)}`,
-      'admin'
-    );
+    await recordActivityLog(`Admin Updated Order ${orderCode}`, humanSummary, 'admin');
   };
 
   const handleAdminReviewKyc = async (

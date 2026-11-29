@@ -173,7 +173,15 @@ service cloud.firestore {
       data.paymentStatus is string && data.paymentStatus in ['pending_verification', 'verified', 'rejected'] &&
       data.orderStatus is string && data.orderStatus in ['processing', 'dispatched_48h', 'delivered_active', 'cancelled'] &&
       data.kycStatus is string && data.kycStatus in ['pending', 'submitted', 'approved', 'rejected'] &&
-      data.guaranteedDeliveryBy is string && data.guaranteedDeliveryBy.size() >= 4 && data.guaranteedDeliveryBy.size() <= 80;
+      data.guaranteedDeliveryBy is string && data.guaranteedDeliveryBy.size() >= 4 && data.guaranteedDeliveryBy.size() <= 80 &&
+      (!('deliveryState' in data) || (data.deliveryState is string && data.deliveryState.size() >= 0 && data.deliveryState.size() <= 80)) &&
+      (!('trackingState' in data) || (data.trackingState is string && data.trackingState in [
+        'order_confirmed', 'payment_under_review', 'kyc_qc_in_progress', 'packed_ready',
+        'in_transit', 'out_for_delivery', 'delivered_installed', 'on_hold', 'cancelled'
+      ])) &&
+      (!('trackingLocation' in data) || (data.trackingLocation is string && data.trackingLocation.size() >= 0 && data.trackingLocation.size() <= 160)) &&
+      (!('trackingNote' in data) || (data.trackingNote is string && data.trackingNote.size() >= 0 && data.trackingNote.size() <= 400)) &&
+      (!('trackingUpdatedAtIso' in data) || (data.trackingUpdatedAtIso is string && data.trackingUpdatedAtIso.size() >= 0 && data.trackingUpdatedAtIso.size() <= 60));
     }
 
     function isValidKycSubmission(data) {

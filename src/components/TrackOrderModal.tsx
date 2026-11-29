@@ -17,11 +17,13 @@ import {
 } from 'lucide-react';
 import { collection, doc, getDocs, onSnapshot, query, where } from 'firebase/firestore';
 import { db, OperationType } from '../firebase';
-import type { RentalOrder, TenureMonths } from '../data/initialData';
+import type { OrderTrackingStage, RentalOrder, TenureMonths } from '../data/initialData';
 import { getKycStatusMeta, getPaymentStatusMeta } from '../utils/customerPortalHelpers';
 import {
   computeOrderTrackingProgress,
   findMatchingTrackedOrder,
+  formatCityAndState,
+  getTrackingStageMeta,
   maskTrackingPhone,
   normalizeOrderLookupCode,
   normalizeTrackingPhone10,
@@ -89,6 +91,27 @@ function mapFirestoreOrderDoc(id: string, data: Record<string, unknown>): Rental
         ? data.kycStatus
         : 'submitted',
     guaranteedDeliveryBy: String(data.guaranteedDeliveryBy || 'Within 48 Hours'),
+    deliveryState:
+      typeof data.deliveryState === 'string' && data.deliveryState.trim()
+        ? data.deliveryState.trim()
+        : undefined,
+    trackingState:
+      typeof data.trackingState === 'string' &&
+      getTrackingStageMeta(data.trackingState as OrderTrackingStage)
+        ? (data.trackingState as OrderTrackingStage)
+        : undefined,
+    trackingLocation:
+      typeof data.trackingLocation === 'string' && data.trackingLocation.trim()
+        ? data.trackingLocation.trim()
+        : undefined,
+    trackingNote:
+      typeof data.trackingNote === 'string' && data.trackingNote.trim()
+        ? data.trackingNote.trim()
+        : undefined,
+    trackingUpdatedAtIso:
+      typeof data.trackingUpdatedAtIso === 'string' && data.trackingUpdatedAtIso.trim()
+        ? data.trackingUpdatedAtIso.trim()
+        : undefined,
     createdAtIso,
   };
 }
@@ -157,7 +180,15 @@ export const TrackOrderModal: React.FC<TrackOrderModalProps> = ({
       (updatedFromState.orderStatus !== trackedOrder.orderStatus ||
         updatedFromState.paymentStatus !== trackedOrder.paymentStatus ||
         updatedFromState.kycStatus !== trackedOrder.kycStatus ||
-        updatedFromState.guaranteedDeliveryBy !== trackedOrder.guaranteedDeliveryBy)
+        updatedFromState.guaranteedDeliveryBy !== trackedOrder.guaranteedDeliveryBy ||
+        updatedFromState.trackingState !== trackedOrder.trackingState ||
+        updatedFromState.deliveryState !== trackedOrder.deliveryState ||
+        updatedFromState.trackingLocation !== trackedOrder.trackingLocation ||
+        updatedFromState.trackingNote !== trackedOrder.trackingNote ||
+        updatedFromState.trackingUpdatedAtIso !== trackedOrder.trackingUpdatedAtIso ||
+        updatedFromState.city !== trackedOrder.city ||
+        updatedFromState.pincode !== trackedOrder.pincode ||
+        updatedFromState.shippingAddress !== trackedOrder.shippingAddress)
     ) {
       setTrackedOrder(updatedFromState);
       setLastSyncedAt(
@@ -520,7 +551,9 @@ export const TrackOrderModal: React.FC<TrackOrderModalProps> = ({
                       <span aria-hidden="true">·</span>
                       <span>{trackedOrder.tenureMonths} Months Plan</span>
                       <span aria-hidden="true">·</span>
-                      <span>{trackedOrder.city}</span>
+                      <span>
+                        {formatCityAndState(trackedOrder.city, trackedOrder.deliveryState)}
+                      </span>
                     </div>
                     <h3 className="text-base sm:text-lg font-bold text-[#111827] leading-snug [text-wrap:balance]">
                       {progress.headline}
@@ -528,6 +561,15 @@ export const TrackOrderModal: React.FC<TrackOrderModalProps> = ({
                     <p className="text-xs sm:text-[13px] text-slate-600 leading-relaxed">
                       {progress.subheadline}
                     </p>
+                    {progress.currentLocationLabel && (
+                      <div className="pt-1 flex items-center gap-1.5 text-xs text-slate-700">
+                        <MapPin className="w-3.5 h-3.5 text-[#DC3226] shrink-0" />
+                        <span>
+                          <strong className="font-semibold text-[#111827]">Current Location:</strong>{' '}
+                          {progress.currentLocationLabel}
+                        </span>
+                      </div>
+                    )}
                   </div>
 
                   <div className="sm:text-right shrink-0">
@@ -697,7 +739,9 @@ export const TrackOrderModal: React.FC<TrackOrderModalProps> = ({
                     <div className="min-w-0">
                       <div className="font-semibold text-slate-800">Delivery Address</div>
                       <div className="text-slate-600 mt-0.5 leading-relaxed">
-                        {trackedOrder.shippingAddress}, {trackedOrder.city} — {trackedOrder.pincode}
+                        {trackedOrder.shippingAddress},{' '}
+                        {formatCityAndState(trackedOrder.city, trackedOrder.deliveryState)} —{' '}
+                        {trackedOrder.pincode}
                       </div>
                     </div>
                   </div>

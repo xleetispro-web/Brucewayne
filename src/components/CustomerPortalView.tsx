@@ -30,6 +30,7 @@ import {
   maskAadhaarNumber,
 } from '../utils/customerPortalHelpers';
 import { compressImageFileToDataUrl } from '../utils/kycAndQrHelpers';
+import { formatCityAndState, getTrackingStageMeta } from '../utils/orderTrackingHelpers';
 import { TrackOrderModal } from './TrackOrderModal';
 
 interface CustomerPortalViewProps {
@@ -490,8 +491,15 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                             Delivery Address
                           </span>
                           <span>
-                            {order.shippingAddress}, {order.city} — {order.pincode}
+                            {order.shippingAddress},{' '}
+                            {formatCityAndState(order.city, order.deliveryState)} — {order.pincode}
                           </span>
+                          {(order.trackingState || order.trackingLocation) && (
+                            <span className="block text-[11.5px] text-[#0F766E] font-medium mt-1">
+                              {getTrackingStageMeta(order.trackingState)?.label || orderMeta.label}
+                              {order.trackingLocation ? ` · ${order.trackingLocation}` : ''}
+                            </span>
+                          )}
                         </div>
                       </div>
 

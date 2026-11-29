@@ -46,6 +46,17 @@ export interface PaymentConfigData {
   updatedBy: string;
 }
 
+export type OrderTrackingStage =
+  | 'order_confirmed'
+  | 'payment_under_review'
+  | 'kyc_qc_in_progress'
+  | 'packed_ready'
+  | 'in_transit'
+  | 'out_for_delivery'
+  | 'delivered_installed'
+  | 'on_hold'
+  | 'cancelled';
+
 export interface RentalOrder {
   id: string;
   orderCode: string;
@@ -56,6 +67,7 @@ export interface RentalOrder {
   customerPhone: string;
   shippingAddress: string;
   city: string;
+  deliveryState?: string;
   pincode: string;
   itemsSummary: string;
   primaryProductId: string;
@@ -69,6 +81,10 @@ export interface RentalOrder {
   paymentStatus: 'pending_verification' | 'verified' | 'rejected';
   orderStatus: 'processing' | 'dispatched_48h' | 'delivered_active' | 'cancelled';
   kycStatus: 'pending' | 'submitted' | 'approved' | 'rejected';
+  trackingState?: OrderTrackingStage;
+  trackingLocation?: string;
+  trackingNote?: string;
+  trackingUpdatedAtIso?: string;
   guaranteedDeliveryBy: string;
   createdAtIso: string;
 }
