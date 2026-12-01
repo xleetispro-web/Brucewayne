@@ -377,40 +377,122 @@ export const CheckoutAndKycModal: React.FC<CheckoutAndKycModalProps> = ({
       className="fixed inset-0 z-[70] bg-[#F6F7F9] flex flex-col overflow-hidden"
     >
       {/* FULL-WIDTH STICKY RENTOMOJO CHECKOUT TOP BAR */}
-      <header className="sticky top-0 z-20 bg-white border-b border-slate-200/90 px-4 sm:px-6 lg:px-8 py-3 shrink-0">
-        <div className="max-w-6xl mx-auto flex items-center justify-between gap-3 sm:gap-6">
-          {/* Left: Back Button + Brand */}
-          <div className="flex items-center gap-2.5 sm:gap-4 min-w-0">
-            <button
-              type="button"
-              onClick={handleBackAction}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs sm:text-[13px] font-semibold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-xl transition-colors whitespace-nowrap shrink-0"
+      <header
+        data-testid="checkout-header"
+        className="sticky top-0 z-20 bg-white border-b border-slate-200/90 shadow-[0_1px_2px_rgba(15,23,42,0.03)] shrink-0"
+      >
+        {/* Top Row: Back Button + Brand | Inline Stepper (xl+) | 100% Secure Trust Note */}
+        <div className="px-4 sm:px-6 lg:px-8 py-3">
+          <div className="max-w-6xl mx-auto flex items-center justify-between gap-4 lg:gap-6">
+            {/* Left Zone: Back Button + Brand Lockup (never shrinks or clips) */}
+            <div
+              data-testid="checkout-header-left"
+              className="flex items-center gap-3 sm:gap-3.5 shrink-0"
             >
-              <ArrowLeft className="w-4 h-4 text-slate-600 shrink-0" />
-              <span>{backNav.label}</span>
-            </button>
+              <button
+                type="button"
+                onClick={handleBackAction}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs sm:text-[13px] font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-colors whitespace-nowrap shrink-0"
+              >
+                <ArrowLeft className="w-4 h-4 text-slate-600 shrink-0" />
+                <span>{backNav.label}</span>
+              </button>
 
-            <div className="hidden sm:flex items-center gap-2 pl-3 border-l border-slate-200 shrink-0">
-              <div className="w-7 h-7 rounded-lg bg-[#DC3226] flex items-center justify-center shrink-0">
-                <svg viewBox="0 0 32 32" className="w-4 h-4 text-white" aria-hidden="true">
-                  <path
-                    fill="currentColor"
-                    d="M5 23V9.5h3.8v2.2c1-1.6 2.5-2.5 4.4-2.5 2 0 3.4.9 4.2 2.6 1.1-1.7 2.7-2.6 4.7-2.6 3.1 0 4.9 2.1 4.9 5.5V23h-3.9v-7.5c0-1.9-.9-3-2.5-3-1.6 0-2.6 1.1-2.6 3V23h-3.9v-7.5c0-1.9-.9-3-2.5-3-1.6 0-2.7 1.1-2.7 3V23H5z"
-                  />
-                </svg>
+              <div
+                data-testid="checkout-brand"
+                className="hidden sm:flex items-center gap-2 pl-3.5 border-l border-slate-200 whitespace-nowrap shrink-0"
+              >
+                <div className="w-7 h-7 rounded-lg bg-[#DC3226] flex items-center justify-center shrink-0">
+                  <svg viewBox="0 0 32 32" className="w-4 h-4 text-white" aria-hidden="true">
+                    <path
+                      fill="currentColor"
+                      d="M5 23V9.5h3.8v2.2c1-1.6 2.5-2.5 4.4-2.5 2 0 3.4.9 4.2 2.6 1.1-1.7 2.7-2.6 4.7-2.6 3.1 0 4.9 2.1 4.9 5.5V23h-3.9v-7.5c0-1.9-.9-3-2.5-3-1.6 0-2.6 1.1-2.6 3V23h-3.9v-7.5c0-1.9-.9-3-2.5-3-1.6 0-2.7 1.1-2.7 3V23H5z"
+                    />
+                  </svg>
+                </div>
+                <span className="text-[19px] font-bold tracking-[-0.03em] text-[#DC3226] lowercase leading-none">
+                  rentmojo
+                </span>
               </div>
-              <span className="text-lg font-bold tracking-[-0.03em] text-[#DC3226] lowercase leading-none">
-                rentmojo
-              </span>
+            </div>
+
+            {/* Center Zone (Desktop xl+ >=1280px): Spacious 4-Step Progress Stepper */}
+            {step < 5 && (
+              <nav
+                aria-label="Checkout progress"
+                data-testid="checkout-stepper-desktop"
+                className="hidden xl:flex items-center justify-center gap-2.5 shrink-0"
+              >
+                {CHECKOUT_FLOW_STEPS.map((item, idx) => {
+                  const isActive = step === item.num;
+                  const isDone = step > item.num;
+                  return (
+                    <React.Fragment key={item.num}>
+                      <button
+                        type="button"
+                        disabled={!isDone}
+                        aria-current={isActive ? 'step' : undefined}
+                        onClick={() => {
+                          if (isDone) {
+                            setErrorMsg(null);
+                            setStep(item.num);
+                          }
+                        }}
+                        className={`flex items-center gap-2 text-[13px] font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                          isActive
+                            ? 'text-[#111827]'
+                            : isDone
+                            ? 'text-[#0F766E] hover:text-[#DC3226] cursor-pointer'
+                            : 'text-slate-400 cursor-default'
+                        }`}
+                      >
+                        <span
+                          className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold tabular-nums transition-all shrink-0 ${
+                            isActive
+                              ? 'bg-[#DC3226] text-white ring-4 ring-[#DC3226]/12'
+                              : isDone
+                              ? 'bg-[#E6F7F5] text-[#0F766E] border border-[#99F6E4]'
+                              : 'bg-slate-100 text-slate-400 border border-slate-200/80'
+                          }`}
+                        >
+                          {isDone ? <Check className="w-3.5 h-3.5 stroke-[2.5]" /> : item.num}
+                        </span>
+                        <span>{item.label}</span>
+                      </button>
+                      {idx < CHECKOUT_FLOW_STEPS.length - 1 && (
+                        <div
+                          aria-hidden="true"
+                          className={`w-8 h-[2px] rounded-full transition-colors shrink-0 ${
+                            step > item.num ? 'bg-[#1DB2A6]' : 'bg-slate-200'
+                          }`}
+                        />
+                      )}
+                    </React.Fragment>
+                  );
+                })}
+              </nav>
+            )}
+
+            {/* Right Zone: Quiet 100% Secure Trust Note */}
+            <div
+              data-testid="checkout-header-right"
+              className="flex items-center gap-1.5 text-xs font-medium text-slate-600 whitespace-nowrap shrink-0"
+            >
+              <Lock className="w-3.5 h-3.5 text-[#0F766E] shrink-0" />
+              <span className="hidden sm:inline">100% Secure Checkout</span>
+              <span className="sm:hidden">Secure</span>
             </div>
           </div>
+        </div>
 
-          {/* Center: Clean 4-Step Visual Progress Bar (Address -> Order Summary -> Payment -> KYC) */}
-          {step < 5 && (
-            <nav
-              aria-label="Checkout progress"
-              className="hidden md:flex items-center gap-2 lg:gap-2.5"
-            >
+        {/* Dedicated Connected 4-Step Progress Bar for Tablet & Mobile (<1280px) */}
+        {step < 5 && (
+          <nav
+            aria-label="Checkout progress"
+            data-testid="checkout-stepper-compact"
+            className="xl:hidden border-t border-slate-100 bg-[#FAFBFD] px-4 sm:px-6 py-2.5"
+          >
+            <div className="max-w-2xl mx-auto flex items-center justify-between">
               {CHECKOUT_FLOW_STEPS.map((item, idx) => {
                 const isActive = step === item.num;
                 const isDone = step > item.num;
@@ -419,13 +501,14 @@ export const CheckoutAndKycModal: React.FC<CheckoutAndKycModalProps> = ({
                     <button
                       type="button"
                       disabled={!isDone}
+                      aria-current={isActive ? 'step' : undefined}
                       onClick={() => {
                         if (isDone) {
                           setErrorMsg(null);
                           setStep(item.num);
                         }
                       }}
-                      className={`flex items-center gap-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                      className={`flex items-center gap-1.5 sm:gap-2 text-[11px] sm:text-[13px] font-semibold transition-colors whitespace-nowrap shrink-0 ${
                         isActive
                           ? 'text-[#111827]'
                           : isDone
@@ -434,70 +517,32 @@ export const CheckoutAndKycModal: React.FC<CheckoutAndKycModalProps> = ({
                       }`}
                     >
                       <span
-                        className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-semibold transition-colors ${
+                        className={`w-5 h-5 sm:w-6 sm:h-6 rounded-full flex items-center justify-center text-[10px] sm:text-[11px] font-bold tabular-nums transition-all shrink-0 ${
                           isActive
-                            ? 'bg-[#DC3226] text-white'
+                            ? 'bg-[#DC3226] text-white ring-3 sm:ring-4 ring-[#DC3226]/12'
                             : isDone
                             ? 'bg-[#E6F7F5] text-[#0F766E] border border-[#99F6E4]'
-                            : 'bg-slate-100 text-slate-400'
+                            : 'bg-white text-slate-400 border border-slate-200'
                         }`}
                       >
-                        {isDone ? <Check className="w-3.5 h-3.5" /> : item.num}
+                        {isDone ? <Check className="w-3 h-3 sm:w-3.5 sm:h-3.5 stroke-[2.5]" /> : item.num}
                       </span>
-                      <span>{item.label}</span>
+                      <span className="hidden sm:inline">{item.label}</span>
+                      <span className="sm:hidden">{item.shortLabel}</span>
                     </button>
                     {idx < CHECKOUT_FLOW_STEPS.length - 1 && (
                       <div
-                        className={`w-6 lg:w-9 h-[2px] rounded-full ${
-                          step > item.num ? 'bg-[#1DB2A6]' : 'bg-slate-200'
+                        aria-hidden="true"
+                        className={`flex-1 h-[2px] min-w-[10px] mx-1.5 sm:mx-3 rounded-full transition-colors ${
+                          step > item.num ? 'bg-[#1DB2A6]' : 'bg-slate-200/90'
                         }`}
                       />
                     )}
                   </React.Fragment>
                 );
               })}
-            </nav>
-          )}
-
-          {/* Right: Quiet 100% Secure Trust Note */}
-          <div className="flex items-center gap-1.5 text-xs font-medium text-slate-500 whitespace-nowrap shrink-0">
-            <Lock className="w-3.5 h-3.5 text-[#1DB2A6]" />
-            <span className="hidden sm:inline">100% Secure Checkout</span>
-            <span className="sm:hidden">Secure</span>
-          </div>
-        </div>
-
-        {/* Mobile Compact 4-Step Progress Bar */}
-        {step < 5 && (
-          <div className="md:hidden mt-3 pt-2.5 border-t border-slate-100 grid grid-cols-4 gap-1.5">
-            {CHECKOUT_FLOW_STEPS.map((item) => {
-              const isActive = step === item.num;
-              const isDone = step > item.num;
-              return (
-                <button
-                  key={item.num}
-                  type="button"
-                  disabled={!isDone}
-                  onClick={() => {
-                    if (isDone) {
-                      setErrorMsg(null);
-                      setStep(item.num);
-                    }
-                  }}
-                  className={`flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-lg text-[10.5px] font-semibold transition-colors ${
-                    isActive
-                      ? 'bg-[#FFF5F5] text-[#DC3226] border border-[#FADCD9]'
-                      : isDone
-                      ? 'bg-[#F0FDFA] text-[#0F766E]'
-                      : 'bg-slate-50 text-slate-400'
-                  }`}
-                >
-                  <span>{isDone ? '✓' : `${item.num}.`}</span>
-                  <span className="truncate">{item.shortLabel}</span>
-                </button>
-              );
-            })}
-          </div>
+            </div>
+          </nav>
         )}
       </header>
 

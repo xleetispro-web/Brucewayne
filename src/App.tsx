@@ -3699,8 +3699,8 @@ export default function App() {
         }}
       />
 
-      {/* PERSISTENT LIVE CONNECTIVITY & LAXMI ENQUIRY CHATBOT (Survives Page Changes & Reloads) */}
-      {activeView !== 'admin' && activeView !== 'chat_subpanel' && !isCheckoutModalOpen && (
+      {/* PERSISTENT LIVE CONNECTIVITY & ASK LAXMI CHAT WIDGET (Visible across Storefront, Product Page, Checkout/Payment & Order Status) */}
+      {activeView !== 'admin' && activeView !== 'chat_subpanel' && (
         <LaxmiLiveChatWidget
           liveChats={liveChats}
           activeCustomer={activeCustomer}

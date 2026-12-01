@@ -83,7 +83,7 @@ export const LaxmiLiveChatWidget: React.FC<LaxmiLiveChatWidgetProps> = ({
     startY: 0,
     startLeft: DEFAULT_CHAT_LAUNCHER_POS.left,
     startBottom: DEFAULT_CHAT_LAUNCHER_POS.bottom,
-    width: 108,
+    width: 132,
     height: 40,
   });
   const launcherRef = useRef<HTMLDivElement | null>(null);
@@ -91,7 +91,7 @@ export const LaxmiLiveChatWidget: React.FC<LaxmiLiveChatWidgetProps> = ({
   useEffect(() => {
     const clampLauncherToViewport = () => {
       const rect = launcherRef.current?.getBoundingClientRect();
-      const elWidth = rect?.width || 108;
+      const elWidth = rect?.width || 132;
       const elHeight = rect?.height || 40;
       setLauncherPos((prev) => {
         const next = clampChatLauncherPosition(
@@ -120,7 +120,7 @@ export const LaxmiLiveChatWidget: React.FC<LaxmiLiveChatWidgetProps> = ({
       startY: e.clientY,
       startLeft: launcherPos.left,
       startBottom: launcherPos.bottom,
-      width: rect?.width || 108,
+      width: rect?.width || 132,
       height: rect?.height || 40,
     };
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -416,21 +416,21 @@ export const LaxmiLiveChatWidget: React.FC<LaxmiLiveChatWidgetProps> = ({
 
   return (
     <>
-      {/* Expanded Persistent Chat Window — Anchored Bottom-Left on Desktop & Full Mobile Responsive */}
+      {/* Expanded Persistent Chat Window — Always Above Product, Checkout/Payment & Track Order Modals */}
       {isOpen && (
-        <div className="fixed inset-x-2.5 bottom-2.5 sm:inset-x-auto sm:bottom-4 sm:left-4 z-50 w-auto sm:w-[400px] h-[78vh] max-h-[560px] min-h-[380px] rounded-2xl bg-white border-2 border-slate-900 shadow-2xl flex flex-col overflow-hidden">
-          {/* Top Agent Identity Header: Laxmi Name + Live Firebase Status + Admin Quick Link */}
+        <div className="fixed inset-x-2.5 bottom-2.5 sm:inset-x-auto sm:bottom-4 sm:left-4 z-[90] w-auto sm:w-[400px] h-[78vh] max-h-[560px] min-h-[380px] rounded-2xl bg-white border-2 border-slate-900 shadow-2xl flex flex-col overflow-hidden">
+          {/* Top Agent Identity Header: Ask Laxmi Live Support */}
           <div className="bg-slate-900 text-white px-3.5 py-3 flex items-center justify-between gap-2 shrink-0">
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="relative shrink-0">
                 <div className="w-9 h-9 rounded-full bg-[#DF2927] flex items-center justify-center font-extrabold text-sm text-white border border-white/30">
                   L
                 </div>
-                <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 border-2 border-slate-900 absolute -bottom-0.5 -right-0.5 animate-pulse" />
+                <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 border-2 border-slate-900 absolute -bottom-0.5 -right-0.5" />
               </div>
               <div className="min-w-0">
                 <div className="text-xs sm:text-sm font-extrabold text-white flex items-center gap-1.5 truncate">
-                  <span>Laxmi</span>
+                  <span>Ask Laxmi</span>
                   <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 text-[9px] font-bold uppercase shrink-0">
                     Online
                   </span>
@@ -680,7 +680,7 @@ export const LaxmiLiveChatWidget: React.FC<LaxmiLiveChatWidgetProps> = ({
                   <span>
                     {isEditingProfile
                       ? 'Save Updated Details'
-                      : 'Connect Support & Start Chat'}
+                      : 'Ask Laxmi · Start Live Chat'}
                   </span>
                 </button>
               </form>
@@ -697,10 +697,10 @@ export const LaxmiLiveChatWidget: React.FC<LaxmiLiveChatWidgetProps> = ({
             >
               <input
                 type="text"
-                aria-label="Message Rentmojo Support"
+                aria-label="Message Ask Laxmi Support"
                 value={inputText}
                 onChange={(e) => setInputText(e.target.value)}
-                placeholder="Type your message to Support..."
+                placeholder="Ask Laxmi about product, payment or order..."
                 className="flex-1 px-3 py-2.5 text-xs rounded-xl border border-slate-300 focus:border-[#DF2927] focus:outline-none"
               />
               <button
@@ -715,7 +715,7 @@ export const LaxmiLiveChatWidget: React.FC<LaxmiLiveChatWidgetProps> = ({
         </div>
       )}
 
-      {/* Compact Moveable Floating Launcher (Defaults to Bottom-Left Corner, Freely Draggable) */}
+      {/* Compact Moveable Floating Launcher — Always Visible Above Product, Checkout/Payment & Order Status Screens */}
       {!isOpen && (
         <div
           ref={launcherRef}
@@ -723,7 +723,7 @@ export const LaxmiLiveChatWidget: React.FC<LaxmiLiveChatWidgetProps> = ({
             left: `${launcherPos.left}px`,
             bottom: `${launcherPos.bottom}px`,
           }}
-          className="fixed z-50"
+          className="fixed z-[90]"
         >
           <button
             type="button"
@@ -731,9 +731,9 @@ export const LaxmiLiveChatWidget: React.FC<LaxmiLiveChatWidgetProps> = ({
             onPointerMove={handleLauncherPointerMove}
             onPointerUp={handleLauncherPointerUp}
             onPointerCancel={handleLauncherPointerUp}
-            aria-label="Laxmi"
-            title="Laxmi · Tap to chat or drag to move"
-            className={`touch-none select-none px-3.5 py-2.5 rounded-full bg-[#DF2927] hover:bg-[#c92221] text-white shadow-lg border border-white/80 flex items-center gap-2 transition-shadow ${
+            aria-label="Ask Laxmi"
+            title="Ask Laxmi · Tap to chat or drag to move"
+            className={`touch-none select-none px-3.5 py-2.5 rounded-full bg-[#DF2927] hover:bg-[#c92221] text-white shadow-lg border border-white/80 flex items-center gap-2 whitespace-nowrap transition-shadow ${
               isDraggingLauncher
                 ? 'cursor-grabbing scale-105 ring-4 ring-[#DF2927]/30'
                 : 'cursor-grab hover:scale-[1.03]'
@@ -741,7 +741,7 @@ export const LaxmiLiveChatWidget: React.FC<LaxmiLiveChatWidgetProps> = ({
           >
             <MessageSquare className="w-4 h-4 shrink-0" />
             <span className="text-xs font-bold leading-none tracking-tight">
-              Laxmi
+              Ask Laxmi
             </span>
             {currentSession.unreadForCustomer > 0 && (
               <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-slate-900 text-amber-300 text-[10px] font-bold flex items-center justify-center tabular-nums">
