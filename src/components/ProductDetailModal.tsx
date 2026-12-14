@@ -6,6 +6,7 @@ import {
   ChevronDown,
   ChevronUp,
   FileText,
+  Heart,
   Layers,
   PackageCheck,
   RefreshCw,
@@ -47,6 +48,8 @@ interface ProductDetailModalProps {
   onClose: () => void;
   onRentNow: (product: RentalProduct, tenure: TenureMonths) => void;
   onAddToCart: (product: RentalProduct, tenure: TenureMonths) => void;
+  isWishlisted?: boolean;
+  onToggleWishlist?: (product: RentalProduct, tenure: TenureMonths) => void;
 }
 
 export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
@@ -59,6 +62,8 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
   onClose,
   onRentNow,
   onAddToCart,
+  isWishlisted = false,
+  onToggleWishlist,
 }) => {
   const gallerySlides = useMemo(() => ensureMinimumProductGallery(product), [product]);
   const [hoverZoomPreview, setHoverZoomPreview] = useState<{
@@ -101,8 +106,8 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
         className="w-full max-w-5xl max-h-[93vh] bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden flex flex-col my-auto"
       >
         {/* Sticky Top Breadcrumb Header */}
-        <div className="flex items-center justify-between gap-3 px-4 sm:px-6 py-3.5 border-b border-slate-200 bg-white shrink-0">
-          <div className="text-xs font-medium text-slate-500 truncate">
+        <div className="flex items-center justify-between gap-3 px-4 sm:px-6 py-3 border-b border-slate-200 bg-white shrink-0">
+          <div className="text-xs font-medium text-slate-500 truncate min-w-0">
             <span className="font-bold text-[#111827]">{product.brand}</span>
             <span className="mx-1.5 text-slate-300">/</span>
             <span className="capitalize">{product.category}</span>
@@ -121,7 +126,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close product details"
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors shrink-0"
+            className="w-9 h-9 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 flex items-center justify-center transition-colors shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
@@ -131,8 +136,54 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
         <div className="overflow-y-auto flex-1 divide-y divide-slate-200">
           {/* 1. MAIN CONTIGUOUS PURCHASE MODULE */}
           <div className="grid grid-cols-1 md:grid-cols-12 gap-6 sm:gap-8 p-4 sm:p-6">
-            {/* Left Column: Amazon.in-Style Zoom Gallery + Delivery & Hassle-Free Return Assurance */}
-            <div className="md:col-span-6 space-y-3.5">
+            {/* Left Column: Attractive Above-Photo Product Title + Zoom Gallery + Assurance Strips */}
+            <div className="md:col-span-6 space-y-3.5 min-w-0">
+              {/* Dedicated Attractive Product Title Space Above Photo (First Thing Seen on Mobile & Web) */}
+              <div
+                data-testid="pdp-above-photo-title"
+                className="pb-3 border-b border-slate-100 space-y-1.5"
+              >
+                <div className="flex items-center justify-between gap-2 text-[11.5px] font-semibold">
+                  <div className="flex items-center gap-1.5 min-w-0 truncate">
+                    <span className="text-[#DC3226] font-bold uppercase tracking-wider shrink-0">
+                      {product.brand}
+                    </span>
+                    <span aria-hidden="true" className="text-slate-300">
+                      ·
+                    </span>
+                    <span
+                      className={`truncate ${
+                        enriched.condition.isBrandNew ? 'text-[#047857]' : 'text-[#0F766E]'
+                      }`}
+                    >
+                      {enriched.condition.conditionTag}
+                    </span>
+                    <span aria-hidden="true" className="text-slate-300 hidden sm:inline">
+                      ·
+                    </span>
+                    <span className="text-slate-500 hidden sm:inline truncate">Mojo Secured</span>
+                  </div>
+                  <span className="md:hidden text-xs font-bold tabular-nums text-[#111827] shrink-0 whitespace-nowrap">
+                    ₹{selectedRent.toLocaleString('en-IN')}
+                    <span className="text-[11px] font-normal text-slate-500">/mo</span>
+                  </span>
+                </div>
+
+                <h1 className="text-[19px] sm:text-[21px] font-bold text-[#111827] tracking-[-0.02em] leading-snug text-balance">
+                  {product.name}
+                </h1>
+
+                <div className="flex items-center gap-2.5 pt-0.5 min-w-0">
+                  <span
+                    aria-hidden="true"
+                    className="w-8 h-[2.5px] bg-[#DC3226] rounded-full shrink-0"
+                  />
+                  <span className="text-[11.5px] font-medium text-slate-500 truncate">
+                    {product.shortSpec}
+                  </span>
+                </div>
+              </div>
+
               <AmazonStyleImageZoom
                 productName={product.name}
                 brand={product.brand}
@@ -169,7 +220,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
             </div>
 
             {/* Right Column: Condition Kicker, Title, Quick Specs, Tenure & CTAs */}
-            <div className="md:col-span-6 relative flex flex-col justify-between space-y-5">
+            <div className="md:col-span-6 relative flex flex-col justify-between space-y-5 min-w-0">
               {/* Amazon.in-Style Magnified Zoom Preview Pane (Desktop Hover) */}
               {hoverZoomPreview?.active && (
                 <div
@@ -201,7 +252,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
               )}
 
               <div className="space-y-4">
-                <div>
+                <div className="hidden md:block">
                   {/* Clean Unboxed Condition & Mojo Secured Kicker */}
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-semibold mb-1.5">
                     <span
@@ -217,10 +268,30 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                     <span className="text-slate-600">Mojo Secured Included</span>
                   </div>
 
-                  <h2 className="text-xl sm:text-2xl font-bold text-[#111827] tracking-tight leading-snug text-balance">
+                  <h2
+                    data-testid="pdp-right-column-title"
+                    className="text-xl sm:text-2xl font-bold text-[#111827] tracking-tight leading-snug text-balance"
+                  >
                     {product.name}
                   </h2>
                   <p className="text-xs font-medium text-slate-500 mt-1.5">{product.shortSpec}</p>
+                </div>
+
+                {/* Mobile-Only Compact Plan & Grade Lead-In (Title is Already Prominently Above Photo) */}
+                <div className="md:hidden pt-1 border-t border-slate-100">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs font-semibold">
+                    <span
+                      className={
+                        enriched.condition.isBrandNew ? 'text-[#047857]' : 'text-[#0F766E]'
+                      }
+                    >
+                      {enriched.condition.gradeTitle}
+                    </span>
+                    <span aria-hidden="true" className="text-slate-300">
+                      ·
+                    </span>
+                    <span className="text-slate-600">Mojo Secured Included</span>
+                  </div>
                 </div>
 
                 <p className="text-[13px] text-slate-600 leading-relaxed">
@@ -243,7 +314,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
 
                 {/* Tenure Comparison Matrix */}
                 <div className="space-y-2">
-                  <div className="flex items-center justify-between text-xs gap-2">
+                  <div className="flex flex-wrap items-center justify-between text-xs gap-x-2 gap-y-0.5">
                     <span className="font-bold text-[#111827]">
                       How long do you want to rent this for?
                     </span>
@@ -251,7 +322,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                       Longer tenure = Lower rent
                     </span>
                   </div>
-                  <div className="grid grid-cols-4 gap-2">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     {([3, 6, 12, 24] as TenureMonths[]).map((t) => {
                       const r = getRentByTenure(product, t);
                       const active = selectedTenure === t;
@@ -260,14 +331,16 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                           key={t}
                           type="button"
                           onClick={() => onSelectTenure(t)}
-                          className={`p-2.5 rounded-xl border text-center transition-colors ${
+                          className={`p-2.5 rounded-xl border text-center transition-colors min-h-[54px] ${
                             active
                               ? 'bg-[#DC3226] text-white border-[#DC3226] shadow-xs'
                               : 'bg-white text-slate-800 border-slate-200 hover:border-[#DC3226]/50 hover:bg-[#FFF5F5]'
                           }`}
                         >
-                          <div className="text-[11px] font-medium">{t} Months</div>
-                          <div className="text-[13px] font-semibold tabular-nums tracking-[-0.01em] mt-0.5">
+                          <div className="text-[11px] font-medium whitespace-nowrap">
+                            {t} Months
+                          </div>
+                          <div className="text-[13px] font-semibold tabular-nums tracking-[-0.01em] mt-0.5 whitespace-nowrap">
                             ₹{r.toLocaleString('en-IN')}
                             <span
                               className={`text-[11px] font-normal ${
@@ -284,12 +357,12 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                 </div>
 
                 {/* Pricing & Refundable Deposit Breakdown */}
-                <div className="p-4 rounded-xl bg-[#FAFAFA] border border-slate-200 grid grid-cols-2 gap-4">
-                  <div>
+                <div className="p-3.5 sm:p-4 rounded-xl bg-[#FAFAFA] border border-slate-200 grid grid-cols-2 gap-3 sm:gap-4">
+                  <div className="min-w-0">
                     <span className="text-[11px] font-medium text-slate-500 block">
                       Monthly Rent ({selectedTenure}M)
                     </span>
-                    <div className="text-[22px] font-semibold tabular-nums text-[#111827] tracking-[-0.02em] mt-0.5 leading-tight">
+                    <div className="text-lg sm:text-[22px] font-semibold tabular-nums text-[#111827] tracking-[-0.02em] mt-0.5 leading-tight whitespace-nowrap">
                       ₹{selectedRent.toLocaleString('en-IN')}
                       <span className="text-xs font-normal text-slate-500 ml-0.5">/mo</span>
                     </div>
@@ -297,11 +370,11 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                       Zero hidden maintenance fees
                     </span>
                   </div>
-                  <div className="border-l border-slate-200 pl-4">
+                  <div className="border-l border-slate-200 pl-3 sm:pl-4 min-w-0">
                     <span className="text-[11px] font-medium text-slate-500 block">
                       Refundable Deposit
                     </span>
-                    <div className="text-[22px] font-semibold tabular-nums text-[#111827] tracking-[-0.02em] mt-0.5 leading-tight">
+                    <div className="text-lg sm:text-[22px] font-semibold tabular-nums text-[#111827] tracking-[-0.02em] mt-0.5 leading-tight whitespace-nowrap">
                       ₹{product.securityDeposit.toLocaleString('en-IN')}
                     </div>
                     <span className="text-[11px] font-medium text-[#0F766E]">
@@ -312,23 +385,44 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
               </div>
 
               {/* Action Buttons */}
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-3 border-t border-slate-200">
+              <div className="space-y-2.5 pt-3 border-t border-slate-200">
                 <button
                   type="button"
                   disabled={product.stockCount <= 0}
                   onClick={() => onRentNow(product, selectedTenure)}
-                  className="flex-1 py-3 px-4 text-xs sm:text-[13px] font-bold bg-[#DC3226] text-white rounded-xl hover:bg-[#B82218] transition-colors disabled:opacity-40 shadow-xs"
+                  className="w-full py-3 px-4 min-h-[44px] text-xs sm:text-[13px] font-bold bg-[#DC3226] text-white rounded-xl hover:bg-[#B82218] transition-colors disabled:opacity-40 shadow-xs"
                 >
                   Book Your Plan — 48h Express Checkout
                 </button>
-                <button
-                  type="button"
-                  disabled={product.stockCount <= 0}
-                  onClick={() => onAddToCart(product, selectedTenure)}
-                  className="py-3 px-5 text-xs sm:text-[13px] font-semibold bg-[#1F2937] text-white rounded-xl hover:bg-[#111827] transition-colors disabled:opacity-40"
-                >
-                  Add to Cart
-                </button>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    disabled={product.stockCount <= 0}
+                    onClick={() => onAddToCart(product, selectedTenure)}
+                    className="py-2.5 px-2.5 sm:px-4 min-h-[44px] text-xs sm:text-[13px] font-semibold bg-[#1F2937] text-white rounded-xl hover:bg-[#111827] transition-colors disabled:opacity-40 whitespace-nowrap"
+                  >
+                    Add to Cart
+                  </button>
+                  {onToggleWishlist && (
+                    <button
+                      type="button"
+                      aria-pressed={isWishlisted}
+                      onClick={() => onToggleWishlist(product, selectedTenure)}
+                      className={`py-2.5 px-2.5 sm:px-4 min-h-[44px] text-xs sm:text-[13px] font-semibold rounded-xl border transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap ${
+                        isWishlisted
+                          ? 'bg-[#FFF5F5] border-[#DC3226] text-[#DC3226]'
+                          : 'bg-white border-slate-300 text-slate-800 hover:border-[#DC3226] hover:text-[#DC3226] hover:bg-[#FFF5F5]'
+                      }`}
+                    >
+                      <Heart
+                        className={`w-4 h-4 shrink-0 ${
+                          isWishlisted ? 'fill-[#DC3226] text-[#DC3226]' : ''
+                        }`}
+                      />
+                      <span>{isWishlisted ? 'Wishlisted' : 'Add to Wishlist'}</span>
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
           </div>
@@ -448,7 +542,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
 
             {/* Mojo Secured 4-Pillar Coverage Row */}
             <div className="pt-1">
-              <div className="flex items-center justify-between mb-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 mb-3">
                 <span className="text-xs font-bold text-[#111827]">
                   What Mojo Secured Covers Throughout Your Rental
                 </span>
@@ -626,7 +720,10 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
           </section>
 
           {/* 4. CANCELLATION & RETURN POLICY SECTION (Expandable Accordion + Full T&C Modal) */}
-          <section className="p-4 sm:p-6 bg-[#FAFAFA]" aria-labelledby="policy-section-heading">
+          <section
+            className="p-4 sm:p-6 pb-20 sm:pb-8 bg-[#FAFAFA]"
+            aria-labelledby="policy-section-heading"
+          >
             <div className="space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5">

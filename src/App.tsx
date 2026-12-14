@@ -24,6 +24,7 @@ import {
   Star,
   Lock,
   Menu,
+  Heart,
 } from 'lucide-react';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
 import {
@@ -82,6 +83,7 @@ import { LaxmiLiveChatWidget } from './components/LaxmiLiveChatWidget';
 import { ProductImage } from './components/ProductImage';
 import { ProductDetailModal } from './components/ProductDetailModal';
 import { StorefrontHeroAndCategories } from './components/StorefrontHeroAndCategories';
+import { WishlistDrawer } from './components/WishlistDrawer';
 import {
   generateSampleDocumentDataUrl,
   generateSamplePaymentScreenshotDataUrl,
@@ -135,6 +137,20 @@ import {
   DetectedIpLocation,
   detectVisitorLocationFromIp,
 } from './utils/ipLocationHelpers';
+import {
+  WISHLIST_STORAGE_KEY,
+  WishlistItemEntry,
+  addOrIncrementCartItem,
+  isProductWishlisted,
+  moveAllWishlistToCart,
+  moveCartItemToWishlist,
+  moveWishlistItemToCart,
+  removeWishlistEntry,
+  resolveWishlistProducts,
+  sanitizeStoredWishlist,
+  toggleWishlistEntry,
+  updateWishlistTenure,
+} from './utils/wishlistHelpers';
 
 type ActiveView = 'storefront' | 'portal' | 'admin' | 'chat_subpanel';
 
@@ -390,6 +406,16 @@ export default function App() {
     },
   ]);
   const [isCartDrawerOpen, setIsCartDrawerOpen] = useState(false);
+  const [wishlist, setWishlist] = useState<WishlistItemEntry[]>(() => {
+    try {
+      const raw = localStorage.getItem(WISHLIST_STORAGE_KEY);
+      if (raw) return sanitizeStoredWishlist(JSON.parse(raw));
+    } catch {
+      // ignore storage errors
+    }
+    return [];
+  });
+  const [isWishlistDrawerOpen, setIsWishlistDrawerOpen] = useState(false);
   const [isCheckoutModalOpen, setIsCheckoutModalOpen] = useState(false);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [quickViewProduct, setQuickViewProduct] = useState<RentalProduct | null>(null);
@@ -402,6 +428,10 @@ export default function App() {
     'all'
   );
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [toastAction, setToastAction] = useState<{ label: string; onClick: () => void } | null>(
+    null
+  );
+  const toastTimerRef = useRef<number | null>(null);
   const [adminInitialTab, setAdminInitialTab] = useState<
     | 'inventory'
     | 'orders'
@@ -550,10 +580,25 @@ export default function App() {
       currentUser.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase()
   );
 
-  const triggerToast = (msg: string) => {
+  const triggerToast = (msg: string, action?: { label: string; onClick: () => void }) => {
+    if (toastTimerRef.current) {
+      window.clearTimeout(toastTimerRef.current);
+    }
     setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 3500);
+    setToastAction(action || null);
+    toastTimerRef.current = window.setTimeout(() => {
+      setToastMessage(null);
+      setToastAction(null);
+    }, 3800);
   };
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(WISHLIST_STORAGE_KEY, JSON.stringify(wishlist));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [wishlist]);
 
   // Persist local state for seamless guest checkout, accounts, live chat & reload durability
   useEffect(() => {
@@ -1757,18 +1802,118 @@ export default function App() {
       triggerToast('This item is currently out of stock.');
       return;
     }
-    setCart((prev) => {
-      const idx = prev.findIndex(
-        (item) => item.product.id === product.id && item.tenure === tenure
-      );
-      if (idx > -1) {
-        const copy = [...prev];
-        copy[idx] = { ...copy[idx], quantity: copy[idx].quantity + 1 };
-        return copy;
-      }
-      return [...prev, { product, tenure, quantity: 1 }];
+    setCart((prev) => addOrIncrementCartItem(prev, product, tenure));
+    triggerToast(`Added ${product.name} (${tenure}M plan) to Cart`, {
+      label: 'View Bag',
+      onClick: () => {
+        setIsWishlistDrawerOpen(false);
+        setIsCartDrawerOpen(true);
+      },
     });
-    triggerToast(`Added ${product.name} (${tenure}M plan) to Cart`);
+  };
+
+  const handleToggleWishlist = (
+    product: RentalProduct,
+    tenure: TenureMonths = selectedTenure
+  ) => {
+    const result = toggleWishlistEntry(wishlist, product.id, tenure);
+    setWishlist(result.nextList);
+    if (result.action === 'added') {
+      triggerToast(`Saved ${product.name} to Wishlist`, {
+        label: 'View Wishlist',
+        onClick: () => {
+          setIsCartDrawerOpen(false);
+          setIsWishlistDrawerOpen(true);
+        },
+      });
+    } else {
+      triggerToast(`Removed ${product.name} from Wishlist`);
+    }
+  };
+
+  const handleMoveCartItemToWishlist = (cartIndex: number) => {
+    const { nextCart, nextWishlist, movedItem } = moveCartItemToWishlist(
+      cart,
+      wishlist,
+      cartIndex
+    );
+    if (!movedItem) return;
+    setCart(nextCart);
+    setWishlist(nextWishlist);
+    triggerToast(`Moved ${movedItem.product.name} to Wishlist`, {
+      label: 'View Wishlist',
+      onClick: () => {
+        setIsCartDrawerOpen(false);
+        setIsWishlistDrawerOpen(true);
+      },
+    });
+  };
+
+  const handleMoveWishlistItemToCart = (product: RentalProduct, tenure: TenureMonths) => {
+    if (product.stockCount <= 0) {
+      triggerToast('This item is currently out of stock.');
+      return;
+    }
+    const { nextWishlist, nextCart, moved } = moveWishlistItemToCart(
+      wishlist,
+      cart,
+      product,
+      tenure
+    );
+    if (!moved) return;
+    setWishlist(nextWishlist);
+    setCart(nextCart);
+    triggerToast(`Moved ${product.name} (${tenure}M plan) to Rental Bag`, {
+      label: 'View Bag',
+      onClick: () => {
+        setIsWishlistDrawerOpen(false);
+        setIsCartDrawerOpen(true);
+      },
+    });
+  };
+
+  const handleOrderNowFromWishlist = (product: RentalProduct, tenure: TenureMonths) => {
+    if (product.stockCount <= 0) {
+      triggerToast('This item is currently out of stock.');
+      return;
+    }
+    const { nextWishlist, nextCart } = moveWishlistItemToCart(wishlist, cart, product, tenure);
+    setWishlist(nextWishlist);
+    setCart(nextCart);
+    setIsWishlistDrawerOpen(false);
+    setIsCheckoutModalOpen(true);
+  };
+
+  const handleMoveAllWishlistToCart = () => {
+    const res = moveAllWishlistToCart(wishlist, cart, products);
+    if (res.movedCount === 0) {
+      triggerToast('No in-stock wishlist items available to move.');
+      return;
+    }
+    setWishlist(res.nextWishlist);
+    setCart(res.nextCart);
+    setIsWishlistDrawerOpen(false);
+    setIsCartDrawerOpen(true);
+    triggerToast(
+      `Moved ${res.movedCount} ${res.movedCount === 1 ? 'item' : 'items'} to your Rental Bag`
+    );
+  };
+
+  const handleUpdateWishlistTenure = (productId: string, tenure: TenureMonths) => {
+    setWishlist((prev) => updateWishlistTenure(prev, productId, tenure));
+  };
+
+  const handleRemoveWishlistItem = (productId: string) => {
+    const target = products.find((p) => p.id === productId);
+    setWishlist((prev) => removeWishlistEntry(prev, productId));
+    if (target) {
+      triggerToast(`Removed ${target.name} from Wishlist`);
+    }
+  };
+
+  const handleClearWishlist = () => {
+    setWishlist([]);
+    triggerToast('Wishlist cleared');
   };
 
   const handleSubmitOrderAndKyc = async (
@@ -2247,6 +2392,8 @@ export default function App() {
     (acc, item) => acc + getRentByTenure(item.product, item.tenure) * item.quantity,
     0
   );
+  const resolvedWishlistItems = resolveWishlistProducts(wishlist, products);
+  const totalWishlistItems = resolvedWishlistItems.length;
 
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
@@ -2512,11 +2659,40 @@ export default function App() {
                   )}
                 </div>
 
+                {/* Minimalist Wishlist Heart Icon Button */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsCartDrawerOpen(false);
+                    setIsWishlistDrawerOpen(true);
+                  }}
+                  aria-label={`Open Wishlist (${totalWishlistItems} items)`}
+                  title="Your Wishlist"
+                  className={`relative p-2 rounded-lg transition-colors shrink-0 flex items-center gap-1.5 ${
+                    totalWishlistItems > 0
+                      ? 'text-[#DC3226] bg-[#FFF5F5] hover:bg-[#FFECEB]'
+                      : 'text-[#313131] hover:text-[#DC3226] hover:bg-[#FFF5F5]'
+                  }`}
+                >
+                  <Heart
+                    className={`w-5 h-5 ${totalWishlistItems > 0 ? 'fill-[#DC3226]' : ''}`}
+                  />
+                  {totalWishlistItems > 0 && (
+                    <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 text-[10px] font-bold rounded-full bg-[#DC3226] text-white flex items-center justify-center tabular-nums">
+                      {totalWishlistItems}
+                    </span>
+                  )}
+                </button>
+
                 {/* Minimalist RentoMojo Cart Icon Button */}
                 <button
                   type="button"
-                  onClick={() => setIsCartDrawerOpen(true)}
+                  onClick={() => {
+                    setIsWishlistDrawerOpen(false);
+                    setIsCartDrawerOpen(true);
+                  }}
                   aria-label={`Open Cart (${totalCartItems} items)`}
+                  title="Your Rental Bag"
                   className="relative p-2 rounded-lg text-[#313131] hover:text-[#DC3226] hover:bg-[#FFF5F5] transition-colors shrink-0 flex items-center gap-1.5"
                 >
                   <ShoppingCart className="w-5 h-5" />
@@ -2708,9 +2884,28 @@ export default function App() {
 
       {/* Toast Notification Banner */}
       {toastMessage && (
-        <div className="fixed top-16 right-4 left-4 sm:left-auto z-50 px-4 py-3 rounded-xl bg-[#313131] text-white text-xs font-bold shadow-xl border border-[#DC3226] flex items-center gap-2.5">
-          <CheckCircle2 className="w-4 h-4 text-[#1DB2A6] shrink-0" />
-          <span>{toastMessage}</span>
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed top-16 right-4 left-4 sm:left-auto z-50 px-4 py-3 rounded-xl bg-[#1F2937] text-white text-xs font-semibold shadow-xl border border-slate-700 flex items-center justify-between gap-3 max-w-md"
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <CheckCircle2 className="w-4 h-4 text-[#1DB2A6] shrink-0" />
+            <span className="truncate">{toastMessage}</span>
+          </div>
+          {toastAction && (
+            <button
+              type="button"
+              onClick={() => {
+                toastAction.onClick();
+                setToastMessage(null);
+                setToastAction(null);
+              }}
+              className="px-2.5 py-1 rounded-lg bg-[#DC3226] hover:bg-[#B82218] text-white text-[11px] font-bold whitespace-nowrap shrink-0 transition-colors"
+            >
+              {toastAction.label}
+            </button>
+          )}
         </div>
       )}
 
@@ -3125,40 +3320,75 @@ export default function App() {
                         </div>
                       </div>
 
-                      {/* RentoMojo Card Footer — Dashed Divider + Rent Price Left + Red Action Right */}
-                      <div className="px-4 sm:px-5 pb-4 sm:pb-5 pt-3 border-t border-dashed border-[#E4E7EC] flex items-center justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="text-[11px] font-medium text-[#6B7280]">Monthly Rent</div>
-                          <div className="text-[19px] font-semibold tabular-nums text-[#1F2937] tracking-[-0.015em] leading-tight mt-0.5">
-                            ₹{monthlyRate.toLocaleString('en-IN')}
-                            <span className="text-xs font-normal text-[#6B7280] ml-0.5">/mo</span>
-                          </div>
-                          <div className="text-[11px] font-normal text-[#6B7280] mt-0.5 whitespace-nowrap">
-                            Deposit ₹{product.securityDeposit.toLocaleString('en-IN')}
-                          </div>
-                        </div>
+                      {/* RentoMojo Card Footer — Price + See More Top Row, Wishlist + Add to Cart Action Row */}
+                      {(() => {
+                        const wishlisted = isProductWishlisted(wishlist, product.id);
+                        return (
+                          <div className="px-4 sm:px-5 pb-4 sm:pb-5 pt-3 border-t border-dashed border-[#E4E7EC] space-y-3">
+                            <div className="flex items-end justify-between gap-2">
+                              <div className="min-w-0">
+                                <div className="text-[11px] font-medium text-[#6B7280]">
+                                  Monthly Rent
+                                </div>
+                                <div className="text-[19px] font-semibold tabular-nums text-[#1F2937] tracking-[-0.015em] leading-tight mt-0.5">
+                                  ₹{monthlyRate.toLocaleString('en-IN')}
+                                  <span className="text-xs font-normal text-[#6B7280] ml-0.5">
+                                    /mo
+                                  </span>
+                                </div>
+                                <div className="text-[11px] font-normal text-[#6B7280] mt-0.5 whitespace-nowrap tabular-nums">
+                                  Deposit ₹{product.securityDeposit.toLocaleString('en-IN')}
+                                </div>
+                              </div>
 
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setQuickViewProduct(product);
-                              setQuickViewImgIdx(activeImgIdx);
-                            }}
-                            className="px-3 py-2 text-xs font-extrabold text-[#DC3226] bg-white border border-[#DC3226] rounded-lg hover:bg-[#FFF5F5] transition-colors whitespace-nowrap shrink-0"
-                          >
-                            See more
-                          </button>
-                          <button
-                            type="button"
-                            disabled={outOfStock}
-                            onClick={() => handleAddToCart(product, selectedTenure)}
-                            className="px-4 py-2 text-xs font-extrabold bg-[#DC3226] text-white rounded-lg hover:bg-[#B82218] disabled:opacity-40 transition-colors whitespace-nowrap shrink-0 shadow-2xs"
-                          >
-                            {outOfStock ? 'Sold Out' : 'Add to Cart'}
-                          </button>
-                        </div>
-                      </div>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setQuickViewProduct(product);
+                                  setQuickViewImgIdx(activeImgIdx);
+                                }}
+                                className="px-2.5 py-1.5 text-xs font-semibold text-[#313131] hover:text-[#DC3226] hover:bg-[#FFF5F5] rounded-lg transition-colors whitespace-nowrap shrink-0"
+                              >
+                                See more →
+                              </button>
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-2">
+                              <button
+                                type="button"
+                                aria-pressed={wishlisted}
+                                aria-label={
+                                  wishlisted
+                                    ? `Remove ${product.name} from Wishlist`
+                                    : `Add ${product.name} to Wishlist`
+                                }
+                                onClick={() => handleToggleWishlist(product, selectedTenure)}
+                                className={`py-2.5 px-2 sm:px-3 min-h-[42px] text-[11.5px] sm:text-xs font-semibold rounded-xl border transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap ${
+                                  wishlisted
+                                    ? 'bg-[#FFF5F5] border-[#DC3226] text-[#DC3226]'
+                                    : 'bg-white border-[#E4E7EC] text-[#313131] hover:border-[#DC3226] hover:text-[#DC3226] hover:bg-[#FFF5F5]'
+                                }`}
+                              >
+                                <Heart
+                                  className={`w-3.5 h-3.5 shrink-0 ${
+                                    wishlisted ? 'fill-[#DC3226] text-[#DC3226]' : ''
+                                  }`}
+                                />
+                                <span>{wishlisted ? 'Wishlisted' : 'Add to Wishlist'}</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={outOfStock}
+                                onClick={() => handleAddToCart(product, selectedTenure)}
+                                className="py-2.5 px-2 sm:px-3 min-h-[42px] text-[11.5px] sm:text-xs font-bold bg-[#DC3226] text-white rounded-xl hover:bg-[#B82218] disabled:opacity-40 transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap shadow-2xs"
+                              >
+                                <ShoppingCart className="w-3.5 h-3.5 shrink-0" />
+                                <span>{outOfStock ? 'Sold Out' : 'Add to Cart'}</span>
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })()}
                     </article>
                   );
                 })}
@@ -3489,38 +3719,109 @@ export default function App() {
             handleAddToCart(prod, tenure);
             setQuickViewProduct(null);
           }}
+          isWishlisted={isProductWishlisted(wishlist, quickViewProduct.id)}
+          onToggleWishlist={(prod, tenure) => handleToggleWishlist(prod, tenure)}
         />
       )}
 
-      {/* SLIDE-OVER CART DRAWER */}
+      {/* SLIDE-OVER CART DRAWER (With Move to Wishlist, Product Thumbnails & Bag/Wishlist Switcher) */}
       {isCartDrawerOpen && (
-        <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/50 backdrop-blur-xs">
-          <div className="w-full max-w-md bg-white h-full shadow-2xl border-l border-slate-200 flex flex-col justify-between">
-            <div className="p-5 border-b border-slate-200 flex items-center justify-between">
-              <div>
-                <h2 className="text-base font-bold text-slate-900">
-                  Your Rentmojo Rental Bag ({totalCartItems})
-                </h2>
-                <p className="text-xs text-teal-700 font-medium">
-                  Guaranteed 48h Delivery to Pincode {pincodeInput}
-                </p>
+        <div
+          className="fixed inset-0 z-50 flex justify-end bg-slate-900/50 backdrop-blur-xs"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setIsCartDrawerOpen(false);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Your Rentmojo Rental Bag"
+            data-testid="cart-drawer"
+            className="w-full max-w-md bg-white h-full shadow-2xl border-l border-slate-200 flex flex-col justify-between"
+          >
+            {/* Header + Seamless Rental Bag / Wishlist Switcher */}
+            <div className="px-5 pt-4 pb-3.5 border-b border-slate-200 bg-white space-y-3 shrink-0">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <h2 className="text-base font-bold text-[#111827] tracking-tight">
+                    Your Rentmojo Rental Bag ({totalCartItems})
+                  </h2>
+                  <p className="text-xs text-[#0F766E] font-medium mt-0.5">
+                    Guaranteed 48h Delivery to Pincode {pincodeInput}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsCartDrawerOpen(false)}
+                  aria-label="Close rental bag"
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors shrink-0"
+                >
+                  <X className="w-5 h-5" />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setIsCartDrawerOpen(false)}
-                className="p-1.5 text-slate-400 hover:text-slate-700"
-              >
-                <X className="w-5 h-5" />
-              </button>
+
+              <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-100">
+                <button
+                  type="button"
+                  aria-current="page"
+                  className="py-2 px-3 rounded-lg text-xs font-semibold bg-white text-[#DC3226] shadow-2xs flex items-center justify-center gap-1.5 whitespace-nowrap"
+                >
+                  <ShoppingCart className="w-3.5 h-3.5 shrink-0" />
+                  <span>Rental Bag ({totalCartItems})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsCartDrawerOpen(false);
+                    setIsWishlistDrawerOpen(true);
+                  }}
+                  className="py-2 px-3 rounded-lg text-xs font-semibold text-slate-600 hover:text-[#111827] transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap"
+                >
+                  <Heart
+                    className={`w-3.5 h-3.5 shrink-0 ${
+                      totalWishlistItems > 0 ? 'fill-[#DC3226] text-[#DC3226]' : ''
+                    }`}
+                  />
+                  <span>Wishlist ({totalWishlistItems})</span>
+                </button>
+              </div>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-5 space-y-4">
+            <div className="flex-1 overflow-y-auto p-5 space-y-4 bg-[#FAFBFD]">
               {cart.length === 0 ? (
-                <div className="text-center py-12 space-y-2">
-                  <p className="text-sm font-semibold text-slate-700">Your rental bag is empty.</p>
-                  <p className="text-xs text-slate-500">
-                    Add a smartphone, laptop, PS5, or furniture item to begin checkout.
-                  </p>
+                <div className="h-full flex flex-col items-center justify-center text-center px-4 py-10 space-y-4">
+                  <div className="w-16 h-16 rounded-2xl bg-slate-100 border border-slate-200 text-slate-400 flex items-center justify-center">
+                    <ShoppingBag className="w-7 h-7" />
+                  </div>
+                  <div className="space-y-1.5 max-w-xs">
+                    <p className="text-base font-bold text-[#111827]">Your rental bag is empty</p>
+                    <p className="text-xs text-slate-500 leading-relaxed">
+                      Add a smartphone, laptop, PS5, or appliance to begin checkout — or move saved
+                      items straight from your Wishlist.
+                    </p>
+                  </div>
+                  <div className="flex flex-col sm:flex-row items-center gap-2.5 pt-1">
+                    {totalWishlistItems > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsCartDrawerOpen(false);
+                          setIsWishlistDrawerOpen(true);
+                        }}
+                        className="px-5 py-2.5 rounded-xl bg-[#DC3226] hover:bg-[#B82218] text-white text-xs font-semibold transition-colors flex items-center gap-1.5 whitespace-nowrap shadow-2xs"
+                      >
+                        <Heart className="w-3.5 h-3.5 fill-white shrink-0" />
+                        <span>View Wishlist ({totalWishlistItems})</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setIsCartDrawerOpen(false)}
+                      className="px-4 py-2.5 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-semibold transition-colors whitespace-nowrap"
+                    >
+                      Continue Browsing
+                    </button>
+                  </div>
                 </div>
               ) : (
                 cart.map((item, idx) => {
@@ -3528,11 +3829,29 @@ export default function App() {
                   return (
                     <div
                       key={`${item.product.id}-${item.tenure}`}
-                      className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3"
+                      className="p-4 rounded-2xl bg-white border border-slate-200/90 shadow-[0_1px_2px_rgba(15,23,42,0.03)] space-y-3"
                     >
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <div className="text-sm font-extrabold text-[#111827] leading-snug">
+                      <div className="flex items-start gap-3">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsCartDrawerOpen(false);
+                            setQuickViewProduct(item.product);
+                            setQuickViewImgIdx(0);
+                          }}
+                          aria-label={`Inspect ${item.product.name}`}
+                          className="w-16 h-16 rounded-xl bg-[#F8F9FA] border border-slate-200/80 p-1.5 flex items-center justify-center shrink-0 hover:border-[#DC3226]/40 transition-colors"
+                        >
+                          <ProductImage
+                            src={item.product.imageUrl}
+                            alt={item.product.name}
+                            brand={item.product.brand}
+                            className="w-full h-full object-contain"
+                          />
+                        </button>
+
+                        <div className="min-w-0 flex-1">
+                          <div className="text-[13.5px] font-bold text-[#111827] leading-snug line-clamp-2">
                             {item.product.name}
                           </div>
                           <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
@@ -3556,17 +3875,11 @@ export default function App() {
                             </span>
                           </div>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => setCart((prev) => prev.filter((_, i) => i !== idx))}
-                          className="text-slate-400 hover:text-red-600 p-1"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
                       </div>
 
-                      <div className="flex items-center justify-between pt-2 border-t border-slate-200/70">
+                      <div className="flex items-center justify-between pt-2.5 border-t border-slate-100">
                         <select
+                          aria-label={`Tenure for ${item.product.name}`}
                           value={item.tenure}
                           onChange={(e) => {
                             const newT = Number(e.target.value) as TenureMonths;
@@ -3574,7 +3887,7 @@ export default function App() {
                               prev.map((c, i) => (i === idx ? { ...c, tenure: newT } : c))
                             );
                           }}
-                          className="px-2.5 py-1.5 text-xs font-bold text-[#111827] rounded-lg border border-slate-300 bg-white"
+                          className="px-2.5 py-1.5 text-xs font-semibold text-[#111827] rounded-lg border border-slate-300 bg-white focus:border-[#DC3226] focus:outline-none"
                         >
                           <option value={3}>3 Months Tenure</option>
                           <option value={6}>6 Months Tenure</option>
@@ -3585,6 +3898,7 @@ export default function App() {
                         <div className="flex items-center gap-2">
                           <button
                             type="button"
+                            aria-label={`Decrease quantity for ${item.product.name}`}
                             onClick={() =>
                               setCart((prev) =>
                                 prev.map((c, i) =>
@@ -3592,15 +3906,16 @@ export default function App() {
                                 )
                               )
                             }
-                            className="w-7 h-7 rounded-lg bg-white border border-slate-300 flex items-center justify-center"
+                            className="w-7 h-7 rounded-lg bg-white border border-slate-300 hover:border-slate-400 flex items-center justify-center transition-colors"
                           >
                             <Minus className="w-3.5 h-3.5" />
                           </button>
-                          <span className="text-sm font-black tabular-nums text-[#111827] min-w-[18px] text-center">
+                          <span className="text-sm font-bold tabular-nums text-[#111827] min-w-[18px] text-center">
                             {item.quantity}
                           </span>
                           <button
                             type="button"
+                            aria-label={`Increase quantity for ${item.product.name}`}
                             onClick={() =>
                               setCart((prev) =>
                                 prev.map((c, i) =>
@@ -3608,11 +3923,31 @@ export default function App() {
                                 )
                               )
                             }
-                            className="w-7 h-7 rounded-lg bg-white border border-slate-300 flex items-center justify-center"
+                            className="w-7 h-7 rounded-lg bg-white border border-slate-300 hover:border-slate-400 flex items-center justify-center transition-colors"
                           >
                             <Plus className="w-3.5 h-3.5" />
                           </button>
                         </div>
+                      </div>
+
+                      {/* Cart Item Secondary Actions: Move to Wishlist + Remove */}
+                      <div className="grid grid-cols-2 gap-2 pt-2.5 border-t border-slate-100">
+                        <button
+                          type="button"
+                          onClick={() => handleMoveCartItemToWishlist(idx)}
+                          className="py-2 px-3 rounded-xl bg-[#FFF5F5] hover:bg-[#FFECEB] border border-[#FADCD9] text-[#DC3226] text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap"
+                        >
+                          <Heart className="w-3.5 h-3.5 shrink-0" />
+                          <span>Move to Wishlist</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setCart((prev) => prev.filter((_, i) => i !== idx))}
+                          className="py-2 px-3 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-600 hover:text-red-600 text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap"
+                        >
+                          <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                          <span>Remove</span>
+                        </button>
                       </div>
                     </div>
                   );
@@ -3621,7 +3956,7 @@ export default function App() {
             </div>
 
             {cart.length > 0 && (
-              <div className="p-5 border-t border-slate-200 bg-slate-50 space-y-3.5">
+              <div className="px-5 pt-4 pb-20 sm:pb-5 border-t border-slate-200 bg-white space-y-3.5 shrink-0">
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between text-xs sm:text-[13px] font-medium text-slate-600">
                     <span>Monthly Rent Subtotal:</span>
@@ -3641,7 +3976,7 @@ export default function App() {
                   </div>
                   <div className="flex items-center justify-between text-xs sm:text-[13px] font-medium text-slate-600">
                     <span>48-Hour Express Shipping:</span>
-                    <span className="font-semibold text-teal-700">FREE (All Pincodes)</span>
+                    <span className="font-semibold text-[#0F766E]">FREE (All Pincodes)</span>
                   </div>
                 </div>
 
@@ -3660,6 +3995,29 @@ export default function App() {
           </div>
         </div>
       )}
+
+      {/* SLIDE-OVER WISHLIST DRAWER (Live Tenure Switcher, Move to Cart, Order Now & Bulk Move) */}
+      <WishlistDrawer
+        isOpen={isWishlistDrawerOpen}
+        items={resolvedWishlistItems}
+        totalCartItems={totalCartItems}
+        pincodeInput={pincodeInput}
+        onClose={() => setIsWishlistDrawerOpen(false)}
+        onSwitchToCart={() => {
+          setIsWishlistDrawerOpen(false);
+          setIsCartDrawerOpen(true);
+        }}
+        onSelectProduct={(prod) => {
+          setQuickViewProduct(prod);
+          setQuickViewImgIdx(0);
+        }}
+        onChangeTenure={handleUpdateWishlistTenure}
+        onRemoveItem={handleRemoveWishlistItem}
+        onMoveToCart={handleMoveWishlistItemToCart}
+        onOrderNow={handleOrderNowFromWishlist}
+        onMoveAllToCart={handleMoveAllWishlistToCart}
+        onClearWishlist={handleClearWishlist}
+      />
 
       {/* EXPRESS CHECKOUT, BANK QR SCANNER & AADHAAR/PAN KYC MODAL */}
       <CheckoutAndKycModal

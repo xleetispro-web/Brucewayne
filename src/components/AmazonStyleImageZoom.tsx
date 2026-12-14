@@ -262,13 +262,17 @@ export const AmazonStyleImageZoom: React.FC<AmazonStyleImageZoomProps> = ({
       </div>
 
       {/* Subtle Amazon.in Interaction Hint */}
-      <div className="flex items-center justify-between text-[11.5px] text-slate-500 px-0.5">
-        <span className="inline-flex items-center gap-1.5">
-          <Maximize2 className="w-3.5 h-3.5 text-slate-400" />
-          <span className="hidden md:inline">Hover over image to zoom · Click for full screen</span>
-          <span className="md:hidden">Tap photo to zoom in up to 3x</span>
+      <div className="flex items-center justify-between gap-3 text-[11.5px] text-slate-500 px-0.5">
+        <span className="inline-flex items-center gap-1.5 min-w-0">
+          <Maximize2 className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+          <span className="hidden md:inline truncate">
+            Hover to zoom · Click for full screen
+          </span>
+          <span className="md:hidden truncate">Tap photo to zoom up to 3x</span>
         </span>
-        <span className="font-medium text-slate-600">{slides.length} HD Photos</span>
+        <span className="font-medium text-slate-600 shrink-0 whitespace-nowrap">
+          {slides.length} HD Photos
+        </span>
       </div>
 
       {/* Compulsory 3+ Clickable & Hover-Switchable Thumbnails (Amazon.in Pattern) */}
