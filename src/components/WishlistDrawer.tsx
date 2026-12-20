@@ -14,6 +14,10 @@ import {
   computeWishlistTotals,
 } from '../utils/wishlistHelpers';
 import { ProductImage } from './ProductImage';
+import {
+  getDepositOfferBreakdown,
+  getTenureOfferBreakdown,
+} from '../utils/productPricingHelpers';
 
 interface WishlistDrawerProps {
   isOpen: boolean;
@@ -51,6 +55,11 @@ export const WishlistDrawer: React.FC<WishlistDrawerProps> = ({
   if (!isOpen) return null;
 
   const totals = computeWishlistTotals(items);
+  const totalOriginalDeposit = items.reduce(
+    (sum, item) => sum + getDepositOfferBreakdown(item.product).originalDeposit,
+    0
+  );
+  const depositSavings = Math.max(0, totalOriginalDeposit - totals.totalDeposit);
 
   return (
     <div
@@ -84,7 +93,7 @@ export const WishlistDrawer: React.FC<WishlistDrawerProps> = ({
               type="button"
               onClick={onClose}
               aria-label="Close wishlist"
-              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors shrink-0"
+              className="w-10 h-10 inline-flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors shrink-0"
             >
               <X className="w-5 h-5" />
             </button>
@@ -95,7 +104,7 @@ export const WishlistDrawer: React.FC<WishlistDrawerProps> = ({
             <button
               type="button"
               onClick={onSwitchToCart}
-              className="py-2 px-3 rounded-lg text-xs font-semibold text-slate-600 hover:text-[#111827] transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap"
+              className="min-h-[44px] sm:min-h-[38px] py-2 px-3 rounded-lg text-xs sm:text-[13px] font-semibold text-slate-600 hover:text-[#111827] transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap"
             >
               <ShoppingCart className="w-3.5 h-3.5 shrink-0" />
               <span>Rental Bag ({totalCartItems})</span>
@@ -103,7 +112,7 @@ export const WishlistDrawer: React.FC<WishlistDrawerProps> = ({
             <button
               type="button"
               aria-current="page"
-              className="py-2 px-3 rounded-lg text-xs font-semibold bg-white text-[#DC3226] shadow-2xs flex items-center justify-center gap-1.5 whitespace-nowrap"
+              className="min-h-[44px] sm:min-h-[38px] py-2 px-3 rounded-lg text-xs sm:text-[13px] font-semibold bg-white text-[#DC3226] shadow-2xs flex items-center justify-center gap-1.5 whitespace-nowrap"
             >
               <Heart className="w-3.5 h-3.5 fill-[#DC3226] shrink-0" />
               <span>Wishlist ({items.length})</span>
@@ -122,16 +131,16 @@ export const WishlistDrawer: React.FC<WishlistDrawerProps> = ({
                 <h3 className="text-base font-bold text-[#111827]">
                   Your wishlist is empty
                 </h3>
-                <p className="text-xs text-slate-500 leading-relaxed">
+                <p className="text-sm text-slate-500 leading-relaxed">
                   Tap <strong>Wishlist</strong> on any smartphone, laptop, appliance, or furniture
                   item to save it here and compare monthly plans anytime.
                 </p>
               </div>
-              <div className="flex flex-col sm:flex-row items-center gap-2.5 pt-1">
+              <div className="flex flex-col sm:flex-row items-center gap-2.5 pt-1 w-full sm:w-auto">
                 <button
                   type="button"
                   onClick={onClose}
-                  className="px-5 py-2.5 rounded-xl bg-[#DC3226] hover:bg-[#B82218] text-white text-xs font-semibold transition-colors shadow-2xs whitespace-nowrap"
+                  className="w-full sm:w-auto min-h-[44px] px-5 py-2.5 rounded-xl bg-[#DC3226] hover:bg-[#B82218] text-white text-sm font-semibold transition-colors shadow-2xs whitespace-nowrap"
                 >
                   Explore Top Rentals
                 </button>
@@ -139,7 +148,7 @@ export const WishlistDrawer: React.FC<WishlistDrawerProps> = ({
                   <button
                     type="button"
                     onClick={onSwitchToCart}
-                    className="px-4 py-2.5 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-semibold transition-colors whitespace-nowrap"
+                    className="w-full sm:w-auto min-h-[44px] px-4 py-2.5 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-sm font-semibold transition-colors whitespace-nowrap"
                   >
                     View Rental Bag ({totalCartItems})
                   </button>
@@ -156,7 +165,7 @@ export const WishlistDrawer: React.FC<WishlistDrawerProps> = ({
                   <button
                     type="button"
                     onClick={onClearWishlist}
-                    className="text-xs font-medium text-slate-500 hover:text-[#DC3226] transition-colors"
+                    className="min-h-[36px] px-2 text-xs font-medium text-slate-500 hover:text-[#DC3226] transition-colors"
                   >
                     Clear all
                   </button>
@@ -165,6 +174,8 @@ export const WishlistDrawer: React.FC<WishlistDrawerProps> = ({
 
               {items.map((item) => {
                 const { product, entry, monthlyRent, monthlySavingsVs3M, outOfStock } = item;
+                const rentOffer = getTenureOfferBreakdown(product, entry.tenure);
+                const depositOffer = getDepositOfferBreakdown(product);
                 return (
                   <article
                     key={product.id}
@@ -200,9 +211,9 @@ export const WishlistDrawer: React.FC<WishlistDrawerProps> = ({
                             onClick={() => onRemoveItem(product.id)}
                             aria-label={`Remove ${product.name} from wishlist`}
                             title="Remove from Wishlist"
-                            className="p-1 -mr-1 text-slate-400 hover:text-[#DC3226] transition-colors shrink-0"
+                            className="w-10 h-10 -my-2 -mr-2 inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-[#DC3226] hover:bg-slate-50 transition-colors shrink-0"
                           >
-                            <Trash2 className="w-3.5 h-3.5" />
+                            <Trash2 className="w-4 h-4" />
                           </button>
                         </div>
 
@@ -212,12 +223,12 @@ export const WishlistDrawer: React.FC<WishlistDrawerProps> = ({
                             onClose();
                             onSelectProduct(product);
                           }}
-                          className="text-left text-[13.5px] font-bold text-[#111827] hover:text-[#DC3226] transition-colors leading-snug line-clamp-2"
+                          className="text-left text-sm font-bold text-[#111827] hover:text-[#DC3226] transition-colors leading-snug line-clamp-2"
                         >
                           {product.name}
                         </button>
 
-                        <div className="flex items-center gap-1.5 text-[11px] font-medium pt-0.5">
+                        <div className="flex items-center gap-1.5 text-xs font-medium pt-0.5">
                           <Truck className="w-3.5 h-3.5 text-[#0F766E] shrink-0" />
                           <span className={outOfStock ? 'text-red-600' : 'text-[#0F766E]'}>
                             {outOfStock ? 'Currently Out of Stock' : '48h Express Delivery'}
@@ -229,7 +240,7 @@ export const WishlistDrawer: React.FC<WishlistDrawerProps> = ({
                     {/* Interactive Tenure Switcher + Live Rent Pricing */}
                     <div className="pt-3 border-t border-slate-100 space-y-2.5">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-[11px] font-semibold text-slate-500">
+                        <span className="text-xs font-semibold text-slate-500">
                           Select Tenure
                         </span>
                         <div
@@ -244,7 +255,7 @@ export const WishlistDrawer: React.FC<WishlistDrawerProps> = ({
                                 key={t}
                                 type="button"
                                 onClick={() => onChangeTenure(product.id, t)}
-                                className={`px-2 py-1 rounded-md text-[11px] font-semibold tabular-nums transition-colors ${
+                                className={`min-h-[38px] sm:min-h-[32px] px-2.5 py-1 rounded-md text-xs font-semibold tabular-nums transition-colors ${
                                   active
                                     ? 'bg-white text-[#DC3226] shadow-2xs'
                                     : 'text-slate-600 hover:text-[#111827]'
@@ -257,21 +268,43 @@ export const WishlistDrawer: React.FC<WishlistDrawerProps> = ({
                         </div>
                       </div>
 
-                      <div className="flex items-baseline justify-between gap-2">
-                        <div>
+                      <div className="flex items-baseline justify-between gap-2 flex-wrap">
+                        <div className="flex items-baseline gap-1.5 flex-wrap">
                           <span className="text-lg font-bold tabular-nums text-[#111827] tracking-[-0.02em]">
                             ₹{monthlyRent.toLocaleString('en-IN')}
                           </span>
-                          <span className="text-xs font-normal text-slate-500 ml-0.5">/mo</span>
-                          {monthlySavingsVs3M > 0 && (
-                            <span className="ml-2 text-[11px] font-semibold text-[#0F766E] tabular-nums">
+                          <span className="text-xs font-normal text-slate-500">/mo</span>
+                          {rentOffer.hasOffer && (
+                            <>
+                              <span className="text-xs line-through text-slate-400 tabular-nums">
+                                ₹{rentOffer.originalRent.toLocaleString('en-IN')}
+                              </span>
+                              <span className="text-[10.5px] font-bold text-[#DC3226] bg-[#FFF0EE] px-1.5 py-0.5 rounded">
+                                {rentOffer.discountPercent}% OFF
+                              </span>
+                            </>
+                          )}
+                          {!rentOffer.hasOffer && monthlySavingsVs3M > 0 && (
+                            <span className="ml-1 text-[11px] font-semibold text-[#0F766E] tabular-nums">
                               Save ₹{monthlySavingsVs3M.toLocaleString('en-IN')}/mo
                             </span>
                           )}
                         </div>
-                        <span className="text-xs text-slate-500 tabular-nums shrink-0">
-                          Deposit ₹{product.securityDeposit.toLocaleString('en-IN')}
-                        </span>
+                        {depositOffer.isNoDeposit ? (
+                          <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-[11px] shrink-0">
+                            <span className="font-bold text-[#047857]">No Deposit</span>
+                            {depositOffer.hasDepositDiscount && (
+                              <span className="line-through text-slate-400 tabular-nums">
+                                ₹{depositOffer.originalDeposit.toLocaleString('en-IN')}
+                              </span>
+                            )}
+                            <span className="font-bold text-[#065F46] tabular-nums">₹0</span>
+                          </div>
+                        ) : (
+                          <span className="text-xs text-slate-500 tabular-nums shrink-0">
+                            Deposit ₹{product.securityDeposit.toLocaleString('en-IN')}
+                          </span>
+                        )}
                       </div>
                     </div>
 
@@ -281,7 +314,7 @@ export const WishlistDrawer: React.FC<WishlistDrawerProps> = ({
                         type="button"
                         disabled={outOfStock}
                         onClick={() => onMoveToCart(product, entry.tenure)}
-                        className="py-2.5 px-3 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 hover:border-slate-400 text-[#111827] text-xs font-semibold transition-colors disabled:opacity-40 flex items-center justify-center gap-1.5 whitespace-nowrap"
+                        className="min-h-[44px] py-2.5 px-3 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 hover:border-slate-400 text-[#111827] text-xs sm:text-[13px] font-semibold transition-colors disabled:opacity-40 flex items-center justify-center gap-1.5 whitespace-nowrap"
                       >
                         <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
                         <span>Move to Cart</span>
@@ -290,7 +323,7 @@ export const WishlistDrawer: React.FC<WishlistDrawerProps> = ({
                         type="button"
                         disabled={outOfStock}
                         onClick={() => onOrderNow(product, entry.tenure)}
-                        className="py-2.5 px-3 rounded-xl bg-[#DC3226] hover:bg-[#B82218] text-white text-xs font-semibold transition-colors disabled:opacity-40 shadow-2xs flex items-center justify-center gap-1.5 whitespace-nowrap"
+                        className="min-h-[44px] py-2.5 px-3 rounded-xl bg-[#DC3226] hover:bg-[#B82218] text-white text-xs sm:text-[13px] font-semibold transition-colors disabled:opacity-40 shadow-2xs flex items-center justify-center gap-1.5 whitespace-nowrap"
                       >
                         <span>Order Now</span>
                         <ArrowRight className="w-3.5 h-3.5 shrink-0" />
@@ -314,9 +347,19 @@ export const WishlistDrawer: React.FC<WishlistDrawerProps> = ({
               </span>
             </div>
             <div className="flex items-center justify-between text-xs text-slate-500">
-              <span>Refundable Security Deposit</span>
-              <span className="font-semibold tabular-nums text-[#1F2937]">
-                ₹{totals.totalDeposit.toLocaleString('en-IN')}
+              <span>{totals.totalDeposit === 0 ? 'Security Deposit (No Deposit)' : 'Refundable Security Deposit'}</span>
+              <span className="font-semibold tabular-nums text-[#1F2937] flex items-center gap-1.5">
+                {depositSavings > 0 && (
+                  <span className="line-through text-slate-400 font-normal">
+                    ₹{totalOriginalDeposit.toLocaleString('en-IN')}
+                  </span>
+                )}
+                <span className={totals.totalDeposit === 0 ? 'text-[#047857] font-bold' : ''}>
+                  ₹{totals.totalDeposit.toLocaleString('en-IN')}
+                </span>
+                {totals.totalDeposit === 0 && depositSavings > 0 && (
+                  <span className="text-[10.5px] font-bold text-[#047857]">· 100% OFF</span>
+                )}
               </span>
             </div>
 
@@ -324,7 +367,7 @@ export const WishlistDrawer: React.FC<WishlistDrawerProps> = ({
               type="button"
               disabled={totals.inStockCount === 0}
               onClick={onMoveAllToCart}
-              className="w-full py-3 px-4 rounded-xl bg-[#111827] hover:bg-[#1F2937] text-white text-xs sm:text-[13px] font-semibold transition-colors disabled:opacity-40 flex items-center justify-center gap-2 shadow-xs"
+              className="w-full min-h-[46px] py-3 px-4 rounded-xl bg-[#111827] hover:bg-[#1F2937] text-white text-sm font-semibold transition-colors disabled:opacity-40 flex items-center justify-center gap-2 shadow-xs"
             >
               <ShoppingCart className="w-4 h-4 shrink-0" />
               <span>

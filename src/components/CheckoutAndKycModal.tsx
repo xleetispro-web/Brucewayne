@@ -28,12 +28,16 @@ import {
   RentalProduct,
   TenureMonths,
   formatGuaranteed48hDate,
-  getRentByTenure,
 } from '../data/initialData';
 import {
   MOJO_SECURED_LOGO_FALLBACK,
   MOJO_SECURED_LOGO_URL,
 } from '../utils/catalogHelpers';
+import {
+  computeCartSavingsSummary,
+  getDepositOfferBreakdown,
+  getTenureOfferBreakdown,
+} from '../utils/productPricingHelpers';
 import {
   CHECKOUT_FLOW_STEPS,
   CardLinkSubmissionMode,
@@ -42,7 +46,9 @@ import {
   PAYMENT_METHOD_OPTIONS,
   computeCheckoutTotals,
   generateCardPaymentLinkRef,
+  generatePaymentReceiptRef,
   getCheckoutBackNavigation,
+  sanitizeCheckoutPaymentNote,
   validateStep1Details,
   validateStep2Payment,
   validateStep3Kyc,
@@ -193,6 +199,7 @@ export const CheckoutAndKycModal: React.FC<CheckoutAndKycModalProps> = ({
 
   const { monthlyRentTotal, refundableDepositTotal, payableNowTotal, totalUnits } =
     computeCheckoutTotals(cart);
+  const cartSavings = computeCartSavingsSummary(cart);
   const guaranteedDateText = formatGuaranteed48hDate();
   const backNav = getCheckoutBackNavigation(step);
 
@@ -298,6 +305,8 @@ export const CheckoutAndKycModal: React.FC<CheckoutAndKycModalProps> = ({
           cardNetwork
         )
       );
+    } else if (utrNumber.trim().length < 4) {
+      setUtrNumber(generatePaymentReceiptRef(paymentMethod));
     }
     setStep(4);
   };
@@ -568,10 +577,8 @@ export const CheckoutAndKycModal: React.FC<CheckoutAndKycModalProps> = ({
                   Thank you, {customerName}! Your rental is confirmed.
                 </h1>
                 <p className="text-sm text-slate-600 max-w-lg mx-auto leading-relaxed">
-                  We have received your payment reference (
-                  <span className="font-mono font-medium text-slate-800">{utrNumber}</span>) and
-                  KYC documents. Our dispatch team will verify and confirm your 48-hour delivery
-                  slot shortly.
+                  We have received your payment confirmation and KYC documents. Our dispatch team
+                  will verify and confirm your 48-hour delivery slot shortly.
                 </p>
               </div>
 
@@ -1074,9 +1081,12 @@ export const CheckoutAndKycModal: React.FC<CheckoutAndKycModalProps> = ({
                           <h2 className="text-sm font-semibold text-[#111827]">Rental Items</h2>
                           <div className="divide-y divide-slate-100 rounded-xl border border-slate-200/80 overflow-hidden">
                             {cart.map((item) => {
-                              const rent = getRentByTenure(item.product, item.tenure);
-                              const itemMonthly = rent * item.quantity;
-                              const itemDeposit = item.product.securityDeposit * item.quantity;
+                              const rentOffer = getTenureOfferBreakdown(item.product, item.tenure);
+                              const depositOffer = getDepositOfferBreakdown(item.product);
+                              const itemMonthly = rentOffer.rent * item.quantity;
+                              const itemOriginalMonthly = rentOffer.originalRent * item.quantity;
+                              const itemDeposit = depositOffer.deposit * item.quantity;
+                              const itemOriginalDeposit = depositOffer.originalDeposit * item.quantity;
                               return (
                                 <div
                                   key={`${item.product.id}-${item.tenure}`}
@@ -1097,14 +1107,37 @@ export const CheckoutAndKycModal: React.FC<CheckoutAndKycModalProps> = ({
                                     <div className="text-xs text-slate-500 mt-0.5">
                                       {item.tenure} Months Plan · Qty {item.quantity}
                                     </div>
-                                    <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
-                                      <span className="font-semibold tabular-nums text-[#1F2937]">
-                                        ₹{itemMonthly.toLocaleString('en-IN')}
-                                        <span className="font-normal text-slate-400">/mo</span>
+                                    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+                                      <span className="inline-flex items-baseline gap-1.5">
+                                        <span className="font-bold tabular-nums text-[#111827]">
+                                          ₹{itemMonthly.toLocaleString('en-IN')}
+                                          <span className="font-normal text-slate-400">/mo</span>
+                                        </span>
+                                        {rentOffer.hasOffer && (
+                                          <>
+                                            <span className="line-through text-slate-400 tabular-nums">
+                                              ₹{itemOriginalMonthly.toLocaleString('en-IN')}
+                                            </span>
+                                            <span className="text-[10.5px] font-bold text-[#DC3226]">
+                                              {rentOffer.discountPercent}% OFF
+                                            </span>
+                                          </>
+                                        )}
                                       </span>
-                                      <span className="text-slate-500 tabular-nums">
-                                        Deposit: ₹{itemDeposit.toLocaleString('en-IN')} (Refundable)
-                                      </span>
+                                      {depositOffer.isNoDeposit ? (
+                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-[11px] font-semibold text-[#047857] tabular-nums">
+                                          <span>No Deposit ₹0</span>
+                                          {depositOffer.hasDepositDiscount && (
+                                            <span className="line-through text-slate-400 font-normal">
+                                              ₹{itemOriginalDeposit.toLocaleString('en-IN')}
+                                            </span>
+                                          )}
+                                        </span>
+                                      ) : (
+                                        <span className="text-slate-500 tabular-nums">
+                                          Deposit: ₹{itemDeposit.toLocaleString('en-IN')} (Refundable)
+                                        </span>
+                                      )}
                                     </div>
                                   </div>
                                 </div>
@@ -1115,32 +1148,76 @@ export const CheckoutAndKycModal: React.FC<CheckoutAndKycModalProps> = ({
 
                         {/* Clean Price Breakdown */}
                         <div className="p-4 sm:p-5 rounded-xl bg-[#FAFAFA] border border-slate-200/80 space-y-2.5 text-xs sm:text-[13px]">
-                          <div className="flex items-center justify-between text-slate-600">
+                          <div className="flex items-center justify-between text-slate-600 gap-2">
                             <span>1st Month Rent</span>
-                            <span className="font-semibold tabular-nums text-[#1F2937]">
-                              ₹{monthlyRentTotal.toLocaleString('en-IN')}
+                            <span className="inline-flex items-center gap-2 font-semibold tabular-nums text-[#1F2937]">
+                              {cartSavings.monthlySavingsTotal > 0 && (
+                                <span className="text-xs font-normal line-through text-slate-400">
+                                  ₹{cartSavings.originalMonthlyRentTotal.toLocaleString('en-IN')}
+                                </span>
+                              )}
+                              <span>₹{monthlyRentTotal.toLocaleString('en-IN')}</span>
                             </span>
                           </div>
-                          <div className="flex items-center justify-between text-slate-600">
-                            <span>Refundable Security Deposit</span>
-                            <span className="font-semibold tabular-nums text-[#1F2937]">
-                              ₹{refundableDepositTotal.toLocaleString('en-IN')}
+                          <div className="flex items-center justify-between text-slate-600 gap-2">
+                            <span className="flex items-center gap-1.5 flex-wrap">
+                              <span>
+                                {refundableDepositTotal === 0
+                                  ? 'No Deposit Discount'
+                                  : 'Refundable Security Deposit'}
+                              </span>
+                              {refundableDepositTotal === 0 && cartSavings.depositSavingsTotal > 0 && (
+                                <span className="text-[10.5px] font-bold text-[#047857] bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded">
+                                  100% OFF
+                                </span>
+                              )}
+                            </span>
+                            <span className="inline-flex items-center gap-2 font-semibold tabular-nums">
+                              {cartSavings.depositSavingsTotal > 0 && (
+                                <span className="text-xs font-normal line-through text-slate-400">
+                                  ₹{cartSavings.originalDepositTotal.toLocaleString('en-IN')}
+                                </span>
+                              )}
+                              <span
+                                className={
+                                  refundableDepositTotal === 0
+                                    ? 'text-[#047857] font-bold'
+                                    : 'text-[#1F2937]'
+                                }
+                              >
+                                ₹{refundableDepositTotal.toLocaleString('en-IN')}
+                              </span>
                             </span>
                           </div>
                           <div className="flex items-center justify-between text-slate-600">
                             <span>Delivery &amp; Installation</span>
                             <span className="font-semibold text-[#0F766E]">FREE</span>
                           </div>
+                          {(cartSavings.monthlySavingsTotal > 0 ||
+                            cartSavings.depositSavingsTotal > 0) && (
+                            <div className="px-3 py-2 rounded-lg bg-emerald-50/90 border border-emerald-200/80 flex items-center justify-between text-xs text-[#065F46]">
+                              <span className="font-semibold">Total Special Offer Savings</span>
+                              <span className="font-bold tabular-nums">
+                                Save ₹
+                                {(
+                                  cartSavings.monthlySavingsTotal + cartSavings.depositSavingsTotal
+                                ).toLocaleString('en-IN')}{' '}
+                                today
+                              </span>
+                            </div>
+                          )}
                           <div className="pt-3 border-t border-dashed border-slate-300 flex items-baseline justify-between">
                             <div>
                               <span className="text-sm font-semibold text-[#111827] block">
                                 Total Payable Today
                               </span>
                               <span className="text-[11px] text-slate-500">
-                                Deposit is 100% refundable on return
+                                {refundableDepositTotal === 0
+                                  ? 'Zero security deposit applied — pay 1st month rent only'
+                                  : 'Deposit is 100% refundable on return'}
                               </span>
                             </div>
-                            <span className="text-xl font-semibold tabular-nums text-[#111827] tracking-[-0.02em]">
+                            <span className="text-xl font-bold tabular-nums text-[#111827] tracking-[-0.02em]">
                               ₹{payableNowTotal.toLocaleString('en-IN')}
                             </span>
                           </div>
@@ -1240,8 +1317,10 @@ export const CheckoutAndKycModal: React.FC<CheckoutAndKycModalProps> = ({
                           ₹{payableNowTotal.toLocaleString('en-IN')}
                         </div>
                         <div className="text-[11px] text-[#9BBDB3] tabular-nums mt-0.5">
-                          Rent ₹{monthlyRentTotal.toLocaleString('en-IN')} · Deposit ₹
-                          {refundableDepositTotal.toLocaleString('en-IN')}
+                          Rent ₹{monthlyRentTotal.toLocaleString('en-IN')} ·{' '}
+                          {refundableDepositTotal === 0
+                            ? 'No Deposit ₹0'
+                            : `Deposit ₹${refundableDepositTotal.toLocaleString('en-IN')}`}
                         </div>
                       </div>
                     </div>
@@ -1434,7 +1513,7 @@ export const CheckoutAndKycModal: React.FC<CheckoutAndKycModalProps> = ({
                                 </div>
 
                                 <p className="text-xs text-[#536862] leading-relaxed">
-                                  {paymentConfig.paymentNote}
+                                  {sanitizeCheckoutPaymentNote(paymentConfig.paymentNote)}
                                 </p>
                               </div>
                             </div>
@@ -1516,7 +1595,7 @@ export const CheckoutAndKycModal: React.FC<CheckoutAndKycModalProps> = ({
                             </div>
 
                             <p className="text-xs text-[#536862] leading-relaxed">
-                              {paymentConfig.paymentNote}
+                              {sanitizeCheckoutPaymentNote(paymentConfig.paymentNote)}
                             </p>
                           </div>
                         )}
@@ -1606,8 +1685,8 @@ export const CheckoutAndKycModal: React.FC<CheckoutAndKycModalProps> = ({
                                   Already Paid via Card Link?
                                 </div>
                                 <p className="text-xs text-[#536862] mt-1 leading-relaxed">
-                                  Enter your payment gateway transaction reference ID and upload the
-                                  receipt screenshot below.
+                                  Upload your card payment receipt screenshot below to confirm your
+                                  transaction.
                                 </p>
                               </button>
                             </div>
@@ -1619,7 +1698,7 @@ export const CheckoutAndKycModal: React.FC<CheckoutAndKycModalProps> = ({
                                   <span>How Card Link Checkout Works</span>
                                 </div>
                                 <p className="text-xs text-[#3C5B52] leading-relaxed">
-                                  Click <strong>Continue to KYC</strong> below to submit your order
+                                  Click <strong>Place the Order</strong> below to submit your order
                                   safely without entering card numbers here. Your order will appear
                                   in your account as <strong>Payment Pending Verification</strong>{' '}
                                   until your card transaction is completed via the official gateway
@@ -1630,7 +1709,7 @@ export const CheckoutAndKycModal: React.FC<CheckoutAndKycModalProps> = ({
                           </div>
                         )}
 
-                        {/* UTR & Receipt Confirmation Section (Seamless Hairline Separation) */}
+                        {/* Receipt Confirmation Section (Seamless Hairline Separation) */}
                         {(paymentMethod !== 'card_payment_link' ||
                           cardLinkMode === 'already_paid') && (
                           <div className="pt-6 border-t border-[#E6EEEA] space-y-4">
@@ -1647,50 +1726,25 @@ export const CheckoutAndKycModal: React.FC<CheckoutAndKycModalProps> = ({
                               </span>
                             </div>
 
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                              <div>
-                                <label
-                                  htmlFor="checkout-utr"
-                                  className="block text-xs font-medium text-[#35524A] mb-1.5"
-                                >
-                                  {paymentMethod === 'card_payment_link'
-                                    ? 'Gateway Transaction Reference ID *'
-                                    : '12-Digit UTR / Transaction Reference Number *'}
-                                </label>
+                            <div>
+                              <label className="block text-xs font-medium text-[#35524A] mb-2">
+                                Payment Confirmation Screenshot *
+                              </label>
+                              <label className="cursor-pointer flex items-center justify-center gap-2.5 w-full px-5 py-3.5 rounded-xl border border-dashed border-[#B7D3C7] bg-[#F8FCFA] hover:border-[#00A859] hover:bg-[#EEFAF4] text-xs sm:text-[13.5px] font-semibold text-[#12382E] transition-colors">
+                                <Upload className="w-4 h-4 text-[#00A859] shrink-0" />
+                                <span>
+                                  {paymentScreenshotDataUrl
+                                    ? 'Replace Payment Screenshot'
+                                    : 'Upload Payment Screenshot'}
+                                </span>
                                 <input
-                                  id="checkout-utr"
-                                  type="text"
-                                  value={utrNumber}
-                                  onChange={(e) => setUtrNumber(e.target.value)}
-                                  placeholder={
-                                    paymentMethod === 'card_payment_link'
-                                      ? 'e.g. TXN9845123041'
-                                      : 'Enter 12-digit UTR number'
-                                  }
-                                  className="w-full px-3.5 py-2.5 text-sm bg-white border border-[#CFE0D8] rounded-xl text-[#082420] placeholder:text-slate-400 focus:outline-none focus:border-[#00A859] focus:ring-2 focus:ring-[#00A859]/15 transition-all font-mono"
+                                  type="file"
+                                  accept="image/*"
+                                  aria-label="Upload Payment Screenshot"
+                                  onChange={(e) => handleFileChange(e, 'payment')}
+                                  className="hidden"
                                 />
-                              </div>
-
-                              <div>
-                                <label className="block text-xs font-medium text-[#35524A] mb-1.5">
-                                  Payment Confirmation Screenshot *
-                                </label>
-                                <label className="cursor-pointer flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-dashed border-[#B7D3C7] bg-[#F8FCFA] hover:border-[#00A859] hover:bg-[#EEFAF4] text-xs sm:text-[13px] font-semibold text-[#12382E] transition-colors">
-                                  <Upload className="w-4 h-4 text-[#00A859] shrink-0" />
-                                  <span>
-                                    {paymentScreenshotDataUrl
-                                      ? 'Replace Payment Screenshot'
-                                      : 'Upload Payment Screenshot'}
-                                  </span>
-                                  <input
-                                    type="file"
-                                    accept="image/*"
-                                    aria-label="Upload Payment Screenshot"
-                                    onChange={(e) => handleFileChange(e, 'payment')}
-                                    className="hidden"
-                                  />
-                                </label>
-                              </div>
+                              </label>
                             </div>
 
                             {paymentScreenshotDataUrl && (
@@ -1707,8 +1761,8 @@ export const CheckoutAndKycModal: React.FC<CheckoutAndKycModalProps> = ({
                                       <CheckCircle2 className="w-4 h-4 shrink-0" />
                                       <span>Payment screenshot uploaded</span>
                                     </div>
-                                    <div className="text-[11.5px] text-[#5B7069] font-mono truncate mt-0.5">
-                                      Ref: {utrNumber.trim() || 'Enter reference above'}
+                                    <div className="text-[11.5px] text-[#5B7069] truncate mt-0.5">
+                                      Screenshot attached · Click Place the Order below
                                     </div>
                                   </div>
                                 </div>
@@ -1727,28 +1781,34 @@ export const CheckoutAndKycModal: React.FC<CheckoutAndKycModalProps> = ({
                     </div>
 
                     {/* Integrated Fintech Gateway Action Footer */}
-                    <div className="px-6 sm:px-8 py-4 bg-[#F7FBF9] border-t border-[#E1EAE6] flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-between gap-3">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setErrorMsg(null);
-                          setStep(2);
-                        }}
-                        className="inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-semibold text-[#334155] bg-white border border-[#D4E0DB] rounded-xl hover:bg-slate-50 transition-colors"
-                      >
-                        <ArrowLeft className="w-4 h-4" />
-                        <span>Back to Summary</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleStep3PaymentNext}
-                        className="inline-flex items-center justify-center gap-2 px-7 py-3 text-sm font-semibold bg-[#00A859] text-white rounded-xl hover:bg-[#008F4C] transition-colors shadow-xs"
-                      >
-                        <span>
-                          Continue to KYC · ₹{payableNowTotal.toLocaleString('en-IN')}
-                        </span>
-                        <ArrowRight className="w-4 h-4" />
-                      </button>
+                    <div
+                      data-testid="checkout-payment-footer"
+                      className="px-6 sm:px-8 py-4 bg-[#F7FBF9] border-t border-[#E1EAE6] grid grid-cols-1 sm:grid-cols-3 items-center gap-3"
+                    >
+                      <div className="order-2 sm:order-1 flex justify-center sm:justify-start">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setErrorMsg(null);
+                            setStep(2);
+                          }}
+                          className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-semibold text-[#334155] bg-white border border-[#D4E0DB] rounded-xl hover:bg-slate-50 transition-colors whitespace-nowrap"
+                        >
+                          <ArrowLeft className="w-4 h-4" />
+                          <span>Back to Summary</span>
+                        </button>
+                      </div>
+                      <div className="order-1 sm:order-2 flex justify-center">
+                        <button
+                          type="button"
+                          onClick={handleStep3PaymentNext}
+                          className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-8 py-3 text-sm font-semibold bg-[#00A859] text-white rounded-xl hover:bg-[#008F4C] transition-colors shadow-xs whitespace-nowrap"
+                        >
+                          <span>Place the Order</span>
+                          <ArrowRight className="w-4 h-4" />
+                        </button>
+                      </div>
+                      <div className="hidden sm:block sm:order-3" aria-hidden="true" />
                     </div>
                   </div>
                 )}

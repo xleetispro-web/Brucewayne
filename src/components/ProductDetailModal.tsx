@@ -21,7 +21,6 @@ import {
   RentalProduct,
   TenureMonths,
   formatGuaranteed48hDate,
-  getRentByTenure,
 } from '../data/initialData';
 import {
   FULL_TERMS_SECTIONS,
@@ -37,6 +36,10 @@ import {
 } from '../utils/productGalleryHelpers';
 import { AmazonStyleImageZoom } from './AmazonStyleImageZoom';
 import { ProductImage } from './ProductImage';
+import {
+  getDepositOfferBreakdown,
+  getTenureOfferBreakdown,
+} from '../utils/productPricingHelpers';
 
 interface ProductDetailModalProps {
   product: RentalProduct;
@@ -75,7 +78,9 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
   const [openPolicyId, setOpenPolicyId] = useState<string>('pre_delivery_cancel');
   const [isTermsModalOpen, setIsTermsModalOpen] = useState(false);
 
-  const selectedRent = getRentByTenure(product, selectedTenure);
+  const selectedRentOffer = getTenureOfferBreakdown(product, selectedTenure);
+  const selectedRent = selectedRentOffer.rent;
+  const depositOffer = getDepositOfferBreakdown(product);
   const policies = useMemo(
     () => getCancellationAndReturnPolicies(product, selectedTenure),
     [product, selectedTenure]
@@ -324,61 +329,121 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     {([3, 6, 12, 24] as TenureMonths[]).map((t) => {
-                      const r = getRentByTenure(product, t);
+                      const tOffer = getTenureOfferBreakdown(product, t);
                       const active = selectedTenure === t;
                       return (
                         <button
                           key={t}
                           type="button"
                           onClick={() => onSelectTenure(t)}
-                          className={`p-2.5 rounded-xl border text-center transition-colors min-h-[54px] ${
+                          className={`p-2.5 rounded-xl border text-center transition-colors min-h-[76px] flex flex-col items-center justify-center gap-1 ${
                             active
                               ? 'bg-[#DC3226] text-white border-[#DC3226] shadow-xs'
                               : 'bg-white text-slate-800 border-slate-200 hover:border-[#DC3226]/50 hover:bg-[#FFF5F5]'
                           }`}
                         >
-                          <div className="text-[11px] font-medium whitespace-nowrap">
+                          <span className="text-[11px] font-semibold whitespace-nowrap leading-none">
                             {t} Months
-                          </div>
-                          <div className="text-[13px] font-semibold tabular-nums tracking-[-0.01em] mt-0.5 whitespace-nowrap">
-                            ₹{r.toLocaleString('en-IN')}
-                            <span
-                              className={`text-[11px] font-normal ${
-                                active ? 'text-white/85' : 'text-slate-500'
-                              }`}
-                            >
-                              /m
+                          </span>
+                          <div className="flex items-baseline justify-center gap-1 whitespace-nowrap">
+                            {tOffer.hasOffer && (
+                              <span
+                                className={`text-[10.5px] line-through tabular-nums ${
+                                  active ? 'text-white/70' : 'text-slate-400'
+                                }`}
+                              >
+                                ₹{tOffer.originalRent.toLocaleString('en-IN')}
+                              </span>
+                            )}
+                            <span className="text-[13.5px] font-bold tabular-nums tracking-[-0.01em]">
+                              ₹{tOffer.rent.toLocaleString('en-IN')}
+                              <span
+                                className={`text-[11px] font-normal ${
+                                  active ? 'text-white/85' : 'text-slate-500'
+                                }`}
+                              >
+                                /m
+                              </span>
                             </span>
                           </div>
+                          {tOffer.hasOffer && (
+                            <span
+                              className={`text-[10px] font-bold px-2 py-0.5 rounded-md tabular-nums whitespace-nowrap leading-tight ${
+                                active
+                                  ? 'bg-white/20 text-white'
+                                  : 'bg-[#FFF0EE] text-[#DC3226]'
+                              }`}
+                            >
+                              {tOffer.discountPercent}% OFF
+                            </span>
+                          )}
                         </button>
                       );
                     })}
                   </div>
                 </div>
 
-                {/* Pricing & Refundable Deposit Breakdown */}
-                <div className="p-3.5 sm:p-4 rounded-xl bg-[#FAFAFA] border border-slate-200 grid grid-cols-2 gap-3 sm:gap-4">
+                {/* Pricing & Refundable / No-Deposit Discount Breakdown */}
+                <div className="p-3.5 sm:p-4 rounded-xl bg-[#FAFAFA] border border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4">
                   <div className="min-w-0">
-                    <span className="text-[11px] font-medium text-slate-500 block">
-                      Monthly Rent ({selectedTenure}M)
-                    </span>
-                    <div className="text-lg sm:text-[22px] font-semibold tabular-nums text-[#111827] tracking-[-0.02em] mt-0.5 leading-tight whitespace-nowrap">
-                      ₹{selectedRent.toLocaleString('en-IN')}
-                      <span className="text-xs font-normal text-slate-500 ml-0.5">/mo</span>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-[11px] font-medium text-slate-500">
+                        Monthly Rent ({selectedTenure}M)
+                      </span>
+                      {selectedRentOffer.hasOffer && (
+                        <span className="text-[10.5px] font-bold text-[#DC3226] bg-[#FFF0EE] px-2 py-0.5 rounded-md border border-[#FADCD9]">
+                          {selectedRentOffer.discountPercent}% OFF
+                        </span>
+                      )}
                     </div>
-                    <span className="text-[11px] font-medium text-slate-500">
-                      Zero hidden maintenance fees
+                    <div className="flex items-baseline gap-2 mt-1 flex-wrap">
+                      <div className="text-lg sm:text-[22px] font-bold tabular-nums text-[#111827] tracking-[-0.02em] leading-tight whitespace-nowrap">
+                        ₹{selectedRent.toLocaleString('en-IN')}
+                        <span className="text-xs font-normal text-slate-500 ml-0.5">/mo</span>
+                      </div>
+                      {selectedRentOffer.hasOffer && (
+                        <span className="text-xs sm:text-sm line-through text-slate-400 tabular-nums">
+                          ₹{selectedRentOffer.originalRent.toLocaleString('en-IN')}
+                        </span>
+                      )}
+                    </div>
+                    <span className="text-[11px] font-medium text-[#0F766E] block mt-0.5">
+                      {selectedRentOffer.hasOffer
+                        ? `Save ₹${selectedRentOffer.savingsAmount.toLocaleString('en-IN')}/mo · Zero maintenance fees`
+                        : 'Zero hidden maintenance fees'}
                     </span>
                   </div>
-                  <div className="border-l border-slate-200 pl-3 sm:pl-4 min-w-0">
-                    <span className="text-[11px] font-medium text-slate-500 block">
-                      Refundable Deposit
-                    </span>
-                    <div className="text-lg sm:text-[22px] font-semibold tabular-nums text-[#111827] tracking-[-0.02em] mt-0.5 leading-tight whitespace-nowrap">
-                      ₹{product.securityDeposit.toLocaleString('en-IN')}
+                  <div className="border-t sm:border-t-0 sm:border-l border-slate-200 pt-3 sm:pt-0 sm:pl-4 min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-[11px] font-medium text-slate-500">
+                        {depositOffer.isNoDeposit ? 'Security Deposit' : 'Refundable Deposit'}
+                      </span>
+                      {depositOffer.isNoDeposit && depositOffer.hasDepositDiscount && (
+                        <span className="text-[10.5px] font-bold text-[#047857] bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200">
+                          No Deposit · 100% OFF
+                        </span>
+                      )}
                     </div>
-                    <span className="text-[11px] font-medium text-[#0F766E]">
-                      100% refundable post return
+                    <div className="flex items-baseline gap-2 mt-1 flex-wrap">
+                      <div
+                        className={`text-lg sm:text-[22px] font-bold tabular-nums tracking-[-0.02em] leading-tight whitespace-nowrap ${
+                          depositOffer.isNoDeposit ? 'text-[#047857]' : 'text-[#111827]'
+                        }`}
+                      >
+                        ₹{depositOffer.deposit.toLocaleString('en-IN')}
+                      </div>
+                      {depositOffer.hasDepositDiscount && (
+                        <span className="text-xs sm:text-sm line-through text-slate-400 tabular-nums">
+                          ₹{depositOffer.originalDeposit.toLocaleString('en-IN')}
+                        </span>
+                      )}
+                    </div>
+                    <span className="text-[11px] font-medium text-[#0F766E] block mt-0.5">
+                      {depositOffer.isNoDeposit
+                        ? depositOffer.hasDepositDiscount
+                          ? `No Deposit Discount — Save ₹${depositOffer.savingsAmount.toLocaleString('en-IN')} upfront`
+                          : 'Zero security deposit required'
+                        : '100% refundable post return'}
                     </span>
                   </div>
                 </div>
@@ -799,11 +864,23 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
 
               <div className="flex flex-wrap items-center justify-between gap-3 pt-1 text-[11.5px] text-slate-500">
                 <span>
-                  Refundable deposit of{' '}
-                  <strong className="text-[#111827] font-mono tabular-nums">
-                    ₹{product.securityDeposit.toLocaleString('en-IN')}
-                  </strong>{' '}
-                  is returned within 5–7 business days post pickup inspection.
+                  {depositOffer.isNoDeposit ? (
+                    <>
+                      <strong className="text-[#047857]">No Deposit Discount active:</strong> ₹0
+                      upfront security deposit
+                      {depositOffer.hasDepositDiscount
+                        ? ` (normally ₹${depositOffer.originalDeposit.toLocaleString('en-IN')}).`
+                        : '.'}
+                    </>
+                  ) : (
+                    <>
+                      Refundable deposit of{' '}
+                      <strong className="text-[#111827] font-mono tabular-nums">
+                        ₹{product.securityDeposit.toLocaleString('en-IN')}
+                      </strong>{' '}
+                      is returned within 5–7 business days post pickup inspection.
+                    </>
+                  )}
                 </span>
                 <button
                   type="button"
@@ -852,8 +929,11 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
             <div className="p-5 overflow-y-auto space-y-4">
               <div className="p-3.5 rounded-xl bg-[#FFF5F5] border border-[#FADCD9] text-xs text-slate-700 leading-relaxed">
                 Applies to <strong>{product.name}</strong> ({selectedTenure}-Month Plan · ₹
-                {selectedRent.toLocaleString('en-IN')}/mo · Refundable Deposit ₹
-                {product.securityDeposit.toLocaleString('en-IN')}).
+                {selectedRent.toLocaleString('en-IN')}/mo ·{' '}
+                {depositOffer.isNoDeposit
+                  ? 'No Security Deposit (₹0)'
+                  : `Refundable Deposit ₹${product.securityDeposit.toLocaleString('en-IN')}`}
+                ).
               </div>
 
               {FULL_TERMS_SECTIONS.map((sec) => (

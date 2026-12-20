@@ -1,0 +1,33 @@
+# ==============================================================================
+# Caddy Reverse Proxy + Automatic Free SSL (HTTPS) for Windows Server
+# 1. Replace "yourdomain.com" and "www.yourdomain.com" with your real domain.
+# 2. Point your domain's DNS A-Record to your Windows Server public IP.
+# 3. Run Caddy as a Windows Service (serves ports 80 & 443 -> 127.0.0.1:3000).
+# ==============================================================================
+
+yourdomain.com, www.yourdomain.com {
+    encode zstd gzip
+
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        X-Content-Type-Options "nosniff"
+        Referrer-Policy "strict-origin-when-cross-origin"
+        -Server
+    }
+
+    reverse_proxy 127.0.0.1:3000 {
+        header_up Host {host}
+        header_up X-Real-IP {remote_host}
+        header_up X-Forwarded-For {remote_host}
+        header_up X-Forwarded-Proto {scheme}
+    }
+}
+
+# ------------------------------------------------------------------------------
+# Optional Fallback (ONLY if testing by raw Server IP before attaching a domain):
+# Comment out the domain block above and uncomment the :80 block below.
+# ------------------------------------------------------------------------------
+# :80 {
+#     encode zstd gzip
+#     reverse_proxy 127.0.0.1:3000
+# }

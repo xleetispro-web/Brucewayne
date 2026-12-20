@@ -188,13 +188,13 @@ export const AmazonStyleImageZoom: React.FC<AmazonStyleImageZoomProps> = ({
               openLightboxAtZoom(2);
             }
           }}
-          className="relative w-full aspect-4/3 bg-white rounded-xl border border-slate-200 p-4 flex items-center justify-center overflow-hidden cursor-zoom-in select-none transition-colors hover:border-slate-300"
+          className="relative w-full aspect-[4/3] bg-gradient-to-b from-[#FAFAFB] to-[#F3F4F6] rounded-2xl border border-[#E6E8EC] p-0 shadow-[0_10px_28px_rgba(15,23,42,0.06)] flex items-center justify-center overflow-hidden cursor-zoom-in select-none transition-all duration-300 hover:border-slate-300 hover:shadow-[0_14px_34px_rgba(15,23,42,0.09)]"
         >
           <ProductImage
             src={activeSlide.url}
             alt={`${productName} - ${activeSlide.label} (${activeIdx + 1} of ${slides.length})`}
             brand={brand}
-            className="w-full h-full object-contain pointer-events-none"
+            className="w-full h-full object-contain mix-blend-multiply scale-[1.06] transition-transform duration-300 group-hover:scale-[1.11] pointer-events-none"
           />
 
           {/* Amazon.in-Style Translucent Hover Lens Box (Desktop Only) */}
@@ -213,7 +213,7 @@ export const AmazonStyleImageZoom: React.FC<AmazonStyleImageZoomProps> = ({
           )}
 
           {/* Top-Left Photo Index & Angle Label */}
-          <div className="absolute top-2.5 left-2.5 px-2.5 py-1 rounded-md bg-white/95 border border-slate-200/90 text-[11px] font-semibold text-slate-700 shadow-2xs pointer-events-none">
+          <div className="absolute top-3 left-3 px-2.5 py-1 rounded-lg bg-white/95 border border-slate-200/90 text-[11px] font-semibold text-slate-700 shadow-2xs pointer-events-none">
             {activeIdx + 1}/{slides.length} · {activeSlide.label}
           </div>
 
@@ -225,7 +225,7 @@ export const AmazonStyleImageZoom: React.FC<AmazonStyleImageZoomProps> = ({
               openLightboxAtZoom(2);
             }}
             aria-label="Open full-screen photo zoom"
-            className="absolute bottom-2.5 right-2.5 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-900/85 hover:bg-[#DC3226] text-white text-[11px] font-semibold shadow-sm transition-colors"
+            className="absolute bottom-3 right-3 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-900/85 hover:bg-[#DC3226] text-white text-[11px] font-semibold shadow-sm transition-colors"
           >
             <ZoomIn className="w-3.5 h-3.5" />
             <span>Zoom</span>
@@ -242,7 +242,7 @@ export const AmazonStyleImageZoom: React.FC<AmazonStyleImageZoomProps> = ({
                 handleStepSlide(-1);
               }}
               aria-label="Previous product photo"
-              className="absolute left-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-white/95 border border-slate-200 text-slate-700 hover:border-[#DC3226] hover:text-[#DC3226] shadow-xs flex items-center justify-center transition-colors"
+              className="absolute left-2.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-white/95 border border-slate-200 text-slate-700 hover:border-[#DC3226] hover:text-[#DC3226] shadow-xs flex items-center justify-center transition-colors"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
@@ -253,7 +253,7 @@ export const AmazonStyleImageZoom: React.FC<AmazonStyleImageZoomProps> = ({
                 handleStepSlide(1);
               }}
               aria-label="Next product photo"
-              className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-white/95 border border-slate-200 text-slate-700 hover:border-[#DC3226] hover:text-[#DC3226] shadow-xs flex items-center justify-center transition-colors"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-white/95 border border-slate-200 text-slate-700 hover:border-[#DC3226] hover:text-[#DC3226] shadow-xs flex items-center justify-center transition-colors"
             >
               <ChevronRight className="w-4 h-4" />
             </button>
@@ -275,9 +275,10 @@ export const AmazonStyleImageZoom: React.FC<AmazonStyleImageZoomProps> = ({
         </span>
       </div>
 
-      {/* Compulsory 3+ Clickable & Hover-Switchable Thumbnails (Amazon.in Pattern) */}
+      {/* Side-by-Side 3-Column Equal Height Gallery Row */}
       <div
-        className="grid grid-cols-3 sm:grid-cols-4 gap-2.5"
+        data-testid="pdp-studio-gallery-row"
+        className="grid grid-cols-3 gap-6"
         role="tablist"
         aria-label="Product photo gallery thumbnails"
       >
@@ -292,27 +293,18 @@ export const AmazonStyleImageZoom: React.FC<AmazonStyleImageZoomProps> = ({
               aria-label={`View photo ${idx + 1}: ${slide.label}`}
               onMouseEnter={() => setActiveIdx(idx)}
               onClick={() => setActiveIdx(idx)}
-              className={`group/thumb relative aspect-4/3 rounded-lg bg-white p-1.5 overflow-hidden border-2 transition-all ${
+              className={`group/thumb relative w-full aspect-square rounded-2xl bg-gradient-to-b from-[#FAFAFB] to-[#F3F4F6] p-0 overflow-hidden border transition-all duration-300 shadow-[0_6px_18px_rgba(15,23,42,0.06)] hover:shadow-[0_12px_26px_rgba(15,23,42,0.10)] flex items-center justify-center ${
                 isSelected
-                  ? 'border-[#DC3226] shadow-xs ring-2 ring-[#DC3226]/15'
-                  : 'border-slate-200 opacity-80 hover:opacity-100 hover:border-slate-400'
+                  ? 'border-[#DC3226] ring-2 ring-[#DC3226]/20'
+                  : 'border-[#E6E8EC] hover:border-[#DC3226]/45'
               }`}
             >
               <ProductImage
                 src={slide.url}
-                alt={`${productName} thumbnail ${idx + 1}`}
+                alt={`${productName} studio view ${idx + 1}: ${slide.label}`}
                 brand={brand}
-                className="w-full h-full object-contain"
+                className="w-full h-full object-cover mix-blend-multiply transition-transform duration-300 group-hover/thumb:scale-105"
               />
-              <span
-                className={`absolute inset-x-0 bottom-0 py-0.5 text-[10px] font-semibold text-center truncate px-1 ${
-                  isSelected
-                    ? 'bg-[#DC3226] text-white'
-                    : 'bg-slate-900/65 text-white opacity-0 group-hover/thumb:opacity-100 transition-opacity'
-                }`}
-              >
-                {slide.label}
-              </span>
             </button>
           );
         })}

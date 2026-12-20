@@ -45,20 +45,28 @@ test('upsertWishlistEntry refreshes tenure and prevents duplicate product entrie
 });
 
 test('updateWishlistTenure and resolveWishlistProducts compute live rent and savings vs 3M', () => {
-  const p1 = INITIAL_PRODUCTS[0];
+  const laptop = INITIAL_PRODUCTS.find((p) => p.category === 'laptops') || INITIAL_PRODUCTS[0];
   const initial: WishlistItemEntry[] = [
-    { productId: p1.id, tenure: 3, addedAtIso: '2026-12-01T00:00:00.000Z' },
+    { productId: laptop.id, tenure: 3, addedAtIso: '2026-12-01T00:00:00.000Z' },
   ];
-  const upgraded = updateWishlistTenure(initial, p1.id, 24);
+  const upgraded = updateWishlistTenure(initial, laptop.id, 24);
   const resolved = resolveWishlistProducts(upgraded, INITIAL_PRODUCTS);
 
   assert.equal(resolved.length, 1);
-  assert.equal(resolved[0].monthlyRent, getRentByTenure(p1, 24));
+  assert.equal(resolved[0].monthlyRent, getRentByTenure(laptop, 24));
   assert.equal(
     resolved[0].monthlySavingsVs3M,
-    Math.max(0, getRentByTenure(p1, 3) - getRentByTenure(p1, 24))
+    Math.max(0, getRentByTenure(laptop, 3) - getRentByTenure(laptop, 24))
   );
   assert.ok(resolved[0].monthlySavingsVs3M > 0);
+
+  const mobile = INITIAL_PRODUCTS[0];
+  const resolvedMobile = resolveWishlistProducts(
+    [{ productId: mobile.id, tenure: 12, addedAtIso: '2026-12-01T00:00:00.000Z' }],
+    INITIAL_PRODUCTS
+  );
+  assert.equal(resolvedMobile[0].monthlyRent, 1999);
+  assert.equal(resolvedMobile[0].securityDeposit, 0);
 });
 
 test('moveCartItemToWishlist removes item from cart and preserves chosen tenure in wishlist', () => {

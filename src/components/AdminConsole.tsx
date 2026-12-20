@@ -41,8 +41,12 @@ import {
   LogOut,
   SlidersHorizontal,
   Truck,
+  AlertTriangle,
+  Database,
+  RotateCcw,
 } from 'lucide-react';
 import {
+  AppNotification,
   CustomerAccountRecord,
   KycRecord,
   LiveChatSession,
@@ -54,11 +58,18 @@ import {
   IMG_IPHONE,
 } from '../data/initialData';
 import { compressImageFileToDataUrl } from '../utils/kycAndQrHelpers';
+import { getDepositOfferBreakdown } from '../utils/productPricingHelpers';
 import {
   AdminChatFilter,
   filterAndSortLiveChats,
   getCustomerInitials,
 } from '../utils/chatHelpers';
+import {
+  buildAdminDataCleanupRows,
+  countOperationalRecords,
+  removeRecordById,
+  resolveNextSelectedIdAfterDelete,
+} from '../utils/adminDeleteHelpers';
 import {
   ChatSubPanelRecord,
   buildChatSubPanelRecord,
@@ -97,6 +108,13 @@ import firebaseConfig from '../../firebase-applet-config.json';
 const MAX_BRUTE_FORCE_ATTEMPTS = 5;
 const LOCKOUT_DURATION_MS = 15 * 60 * 1000; // 15 minutes hard lockout
 
+interface DeleteConfirmRequest {
+  title: string;
+  description: string;
+  confirmLabel: string;
+  onConfirm: () => Promise<void>;
+}
+
 interface AdminConsoleProps {
   isAdminUser: boolean;
   currentUser: { uid: string; email: string | null; displayName: string | null } | null;
@@ -104,6 +122,7 @@ interface AdminConsoleProps {
   orders: RentalOrder[];
   kycList: KycRecord[];
   userLogs: UserActivityLog[];
+  notifications: AppNotification[];
   paymentConfig: PaymentConfigData;
   customerAccounts: CustomerAccountRecord[];
   liveChats: LiveChatSession[];
@@ -120,6 +139,8 @@ interface AdminConsoleProps {
   onClearAllVisitorLogs: () => Promise<void>;
   onSaveProduct: (product: RentalProduct, isNew: boolean) => Promise<void>;
   onDeleteProduct: (productId: string) => Promise<void>;
+  onClearAllProducts: () => Promise<void>;
+  onRestoreDefaultProducts: () => Promise<void>;
   onSavePaymentConfig: (config: PaymentConfigData) => Promise<void>;
   onAdminUpdateOrder: (
     orderId: string,
@@ -127,6 +148,8 @@ interface AdminConsoleProps {
     targetUserId: string,
     orderCode: string
   ) => Promise<void>;
+  onDeleteOrder: (orderId: string) => Promise<void>;
+  onClearAllOrders: () => Promise<void>;
   onAdminReviewKyc: (
     kycId: string,
     orderId: string,
@@ -134,13 +157,21 @@ interface AdminConsoleProps {
     status: 'approved' | 'rejected',
     adminRemarks: string
   ) => Promise<void>;
+  onDeleteKyc: (kycId: string) => Promise<void>;
+  onClearAllKyc: () => Promise<void>;
   onSendBroadcastNotification: (
     targetUserId: string,
     title: string,
     message: string,
     type: 'order' | 'payment' | 'kyc' | 'shipping' | 'promo'
   ) => Promise<void>;
+  onDeleteNotification: (notifId: string) => Promise<void>;
+  onClearAllNotifications: () => Promise<void>;
+  onDeleteUserLog: (logId: string) => Promise<void>;
+  onClearAllUserLogs: () => Promise<void>;
   onToggleCustomerStatus: (accountId: string, nextStatus: 'active' | 'blocked') => Promise<void>;
+  onDeleteCustomerAccount: (accountId: string) => Promise<void>;
+  onClearAllCustomerAccounts: () => Promise<void>;
   onAdminReplyChat: (
     chatId: string,
     replyText: string,
@@ -149,12 +180,16 @@ interface AdminConsoleProps {
   ) => Promise<void>;
   onMarkAdminChatRead?: (chatId: string) => Promise<void>;
   onUpsertChatSession?: (session: LiveChatSession, notifyAdmin?: boolean) => Promise<void>;
+  onDeleteLiveChat: (chatId: string) => Promise<void>;
+  onClearAllLiveChats: () => Promise<void>;
   onCreateChatSubPanel: (panel: ChatSubPanelRecord) => Promise<void>;
   onUpdateChatSubPanel: (
     panelId: string,
     updates: Partial<ChatSubPanelRecord>
   ) => Promise<void>;
   onDeleteChatSubPanel: (panelId: string) => Promise<void>;
+  onClearAllChatSubPanels: () => Promise<void>;
+  onClearAllOperationalData: () => Promise<void>;
   onOpenChatSubPanelRoute: (panelCode?: string) => void;
   initialTab?:
     | 'inventory'
@@ -177,6 +212,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
   orders,
   kycList,
   userLogs,
+  notifications,
   paymentConfig,
   customerAccounts,
   liveChats,
@@ -193,17 +229,33 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
   onClearAllVisitorLogs,
   onSaveProduct,
   onDeleteProduct,
+  onClearAllProducts,
+  onRestoreDefaultProducts,
   onSavePaymentConfig,
   onAdminUpdateOrder,
+  onDeleteOrder,
+  onClearAllOrders,
   onAdminReviewKyc,
+  onDeleteKyc,
+  onClearAllKyc,
   onSendBroadcastNotification,
+  onDeleteNotification,
+  onClearAllNotifications,
+  onDeleteUserLog,
+  onClearAllUserLogs,
   onToggleCustomerStatus,
+  onDeleteCustomerAccount,
+  onClearAllCustomerAccounts,
   onAdminReplyChat,
   onMarkAdminChatRead,
   onUpsertChatSession,
+  onDeleteLiveChat,
+  onClearAllLiveChats,
   onCreateChatSubPanel,
   onUpdateChatSubPanel,
   onDeleteChatSubPanel,
+  onClearAllChatSubPanels,
+  onClearAllOperationalData,
   onOpenChatSubPanelRoute,
   initialTab,
 }) => {
@@ -291,14 +343,44 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
   const deskMessagesRef = useRef<HTMLDivElement | null>(null);
   const floatingMessagesRef = useRef<HTMLDivElement | null>(null);
 
+  const [deleteConfirm, setDeleteConfirm] = useState<DeleteConfirmRequest | null>(null);
+  const [isDeletingConfirm, setIsDeletingConfirm] = useState(false);
+
   useEffect(() => {
-    if (liveChats.length > 0 && !liveChats.some((c) => c.id === selectedChatId)) {
+    if (liveChats.length === 0) {
+      if (selectedChatId) setSelectedChatId('');
+      if (floatingWidgetChatId) setFloatingWidgetChatId('');
+      return;
+    }
+    if (!liveChats.some((c) => c.id === selectedChatId)) {
       setSelectedChatId(liveChats[0].id);
     }
-    if (liveChats.length > 0 && !liveChats.some((c) => c.id === floatingWidgetChatId)) {
+    if (!liveChats.some((c) => c.id === floatingWidgetChatId)) {
       setFloatingWidgetChatId(liveChats[0].id);
     }
   }, [liveChats, selectedChatId, floatingWidgetChatId]);
+
+  useEffect(() => {
+    if (!deleteConfirm) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isDeletingConfirm) {
+        setDeleteConfirm(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [deleteConfirm, isDeletingConfirm]);
+
+  const executeConfirmedDelete = async () => {
+    if (!deleteConfirm) return;
+    setIsDeletingConfirm(true);
+    try {
+      await deleteConfirm.onConfirm();
+      setDeleteConfirm(null);
+    } finally {
+      setIsDeletingConfirm(false);
+    }
+  };
 
   useEffect(() => {
     if (activeTab === 'livechat' && deskMessagesRef.current) {
@@ -1234,14 +1316,49 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
               )}
             </div>
 
-            <button
-              type="button"
-              onClick={handleOpenNewProduct}
-              className="px-4 py-2 text-xs font-semibold bg-slate-900 text-white rounded-lg hover:bg-slate-800 flex items-center gap-1.5 whitespace-nowrap shrink-0"
-            >
-              <Plus className="w-4 h-4" />
-              Add New Phone / Laptop / Gadget
-            </button>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {products.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setDeleteConfirm({
+                      title: `Delete all ${products.length} catalog products?`,
+                      description:
+                        'This removes all products from Inventory & Storefront until you add new products or restore the starter catalog.',
+                      confirmLabel: `Delete All (${products.length})`,
+                      onConfirm: async () => {
+                        await onClearAllProducts();
+                        showToast('Cleared all products from Inventory.');
+                      },
+                    })
+                  }
+                  className="px-3.5 py-2 text-xs font-semibold rounded-lg border border-red-200 bg-red-50 text-red-700 hover:bg-red-100 inline-flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Clear All Products</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await onRestoreDefaultProducts();
+                    showToast('Restored starter catalog products!');
+                  }}
+                  className="px-3.5 py-2 text-xs font-semibold rounded-lg border border-teal-200 bg-teal-50 text-teal-800 hover:bg-teal-100 inline-flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Restore Default Catalog</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleOpenNewProduct}
+                className="px-4 py-2 text-xs font-semibold bg-slate-900 text-white rounded-lg hover:bg-slate-800 flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              >
+                <Plus className="w-4 h-4" />
+                Add New Phone / Laptop / Gadget
+              </button>
+            </div>
           </div>
 
           <div className="bg-white rounded-xl border border-slate-200 overflow-x-auto">
@@ -1283,7 +1400,21 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                       ₹{prod.rent24m.toLocaleString('en-IN')}
                     </td>
                     <td className="py-3.5 px-3 text-right font-mono tabular-nums">
-                      ₹{prod.securityDeposit.toLocaleString('en-IN')}
+                      {(() => {
+                        const dep = getDepositOfferBreakdown(prod);
+                        return dep.isNoDeposit ? (
+                          <div className="inline-flex flex-col items-end">
+                            <span className="font-bold text-emerald-700">₹0 (No Deposit)</span>
+                            {dep.hasDepositDiscount && (
+                              <span className="text-[10px] line-through text-slate-400">
+                                ₹{dep.originalDeposit.toLocaleString('en-IN')}
+                              </span>
+                            )}
+                          </div>
+                        ) : (
+                          <span>₹{prod.securityDeposit.toLocaleString('en-IN')}</span>
+                        );
+                      })()}
                     </td>
                     <td className="py-3.5 px-4">
                       <div className="flex items-center justify-center gap-2">
@@ -1330,14 +1461,33 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                       </button>
                       <button
                         type="button"
-                        onClick={() => onDeleteProduct(prod.id)}
-                        className="px-2.5 py-1.5 text-xs font-semibold text-red-600 hover:bg-red-50 rounded-lg"
+                        onClick={() =>
+                          setDeleteConfirm({
+                            title: `Delete product "${prod.name}"?`,
+                            description:
+                              'This permanently removes the SKU from your catalog and Firestore inventory.',
+                            confirmLabel: 'Delete Product',
+                            onConfirm: async () => {
+                              await onDeleteProduct(prod.id);
+                              showToast(`Deleted "${prod.name}" from Inventory.`);
+                            },
+                          })
+                        }
+                        className="px-2.5 py-1.5 text-xs font-semibold text-red-600 hover:bg-red-50 rounded-lg inline-flex items-center gap-1"
                       >
-                        Delete
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Delete</span>
                       </button>
                     </td>
                   </tr>
                 ))}
+                {filteredProducts.length === 0 && (
+                  <tr>
+                    <td colSpan={8} className="py-10 px-4 text-center text-xs text-slate-500">
+                      No products found in this view. Add a new product or restore the default catalog above.
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>
@@ -1626,6 +1776,30 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                 <span className="text-xs text-slate-500 font-medium tabular-nums whitespace-nowrap">
                   {filteredOrders.length} of {orders.length} orders
                 </span>
+
+                {orders.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDeleteConfirm({
+                        title: `Delete all ${orders.length} orders?`,
+                        description:
+                          'All customer orders and payment screenshot records will be permanently deleted from Admin Panel & Firebase.',
+                        confirmLabel: `Delete All (${orders.length})`,
+                        onConfirm: async () => {
+                          await onClearAllOrders();
+                          setEditingOrder(null);
+                          setInspectedOrderPayment(null);
+                          showToast('Deleted all orders from Admin Panel & Firebase.');
+                        },
+                      })
+                    }
+                    className="px-3 py-2 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Clear All Orders</span>
+                  </button>
+                )}
               </div>
             </div>
 
@@ -1677,8 +1851,8 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                           {order.checkoutType} checkout
                         </span>
                       </div>
-                      <div className="flex flex-wrap items-center gap-3 shrink-0">
-                        <span className="text-xs font-mono text-teal-700 font-semibold">
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <span className="text-xs font-mono text-teal-700 font-semibold mr-1">
                           ETA: {order.guaranteedDeliveryBy}
                         </span>
                         <button
@@ -1688,6 +1862,29 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                         >
                           <SlidersHorizontal className="w-3.5 h-3.5" />
                           <span>Update Status &amp; State</span>
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Delete order ${order.orderCode}`}
+                          onClick={() =>
+                            setDeleteConfirm({
+                              title: `Delete order ${order.orderCode}?`,
+                              description: `Permanently delete order ${order.orderCode} for ${order.customerName} from Admin Panel & Firebase.`,
+                              confirmLabel: 'Delete Order',
+                              onConfirm: async () => {
+                                await onDeleteOrder(order.id);
+                                if (editingOrder?.id === order.id) setEditingOrder(null);
+                                if (inspectedOrderPayment?.id === order.id) {
+                                  setInspectedOrderPayment(null);
+                                }
+                                showToast(`Deleted order ${order.orderCode}.`);
+                              },
+                            })
+                          }
+                          className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-semibold transition-colors whitespace-nowrap"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Delete</span>
                         </button>
                       </div>
                     </div>
@@ -2027,7 +2224,40 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
 
       {/* TAB 3: CUSTOMER KYC & DOCUMENT INSPECTOR (ADDRESS, AADHAAR PHOTO, PAN PHOTO) */}
       {activeTab === 'kyc' && (
-        <div className="space-y-6">
+        <div className="space-y-5">
+          <div className="p-4 rounded-xl bg-white border border-slate-200 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900">
+                Customer KYC Dossiers ({kycList.length})
+              </h2>
+              <p className="text-xs text-slate-500">
+                Inspect Aadhaar &amp; PAN documents, approve or delete old KYC submissions.
+              </p>
+            </div>
+            {kycList.length > 0 && (
+              <button
+                type="button"
+                onClick={() =>
+                  setDeleteConfirm({
+                    title: `Delete all ${kycList.length} KYC records?`,
+                    description:
+                      'All stored Aadhaar & PAN document submissions will be permanently cleared from Admin Panel & Firebase.',
+                    confirmLabel: `Clear All KYC (${kycList.length})`,
+                    onConfirm: async () => {
+                      await onClearAllKyc();
+                      setInspectedKyc(null);
+                      showToast('Cleared all KYC submissions.');
+                    },
+                  })
+                }
+                className="px-3.5 py-2 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Clear All KYC</span>
+              </button>
+            )}
+          </div>
+
           {kycList.length === 0 ? (
             <div className="p-8 rounded-xl bg-white border border-slate-200 text-center text-sm text-slate-500">
               No customer KYC documents uploaded yet. Complete a checkout or upload Aadhaar/PAN in the Customer Portal to inspect them here.
@@ -2162,7 +2392,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                       <Eye className="w-3.5 h-3.5" /> Zoom & Inspect Full KYC
                     </button>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
                         onClick={() => {
@@ -2194,6 +2424,26 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                         className="px-3 py-1.5 text-xs font-semibold bg-red-50 text-red-700 border border-red-200 rounded-lg hover:bg-red-100 flex items-center gap-1"
                       >
                         <XCircle className="w-3.5 h-3.5" /> Reject
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Delete KYC for ${kyc.fullName}`}
+                        onClick={() =>
+                          setDeleteConfirm({
+                            title: `Delete KYC record for ${kyc.fullName}?`,
+                            description:
+                              'This removes the uploaded Aadhaar & PAN photos and KYC submission permanently.',
+                            confirmLabel: 'Delete KYC',
+                            onConfirm: async () => {
+                              await onDeleteKyc(kyc.id);
+                              if (inspectedKyc?.id === kyc.id) setInspectedKyc(null);
+                              showToast(`Deleted KYC submission for ${kyc.fullName}.`);
+                            },
+                          })
+                        }
+                        className="px-3 py-1.5 text-xs font-semibold text-red-600 hover:bg-red-50 border border-red-200 rounded-lg inline-flex items-center gap-1"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" /> Delete
                       </button>
                     </div>
                   </div>
@@ -2310,41 +2560,62 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                   />
                 </div>
 
-                <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-200">
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-200">
                   <button
                     type="button"
-                    onClick={() => {
-                      onAdminReviewKyc(
-                        inspectedKyc.id,
-                        inspectedKyc.orderId,
-                        inspectedKyc.userId,
-                        'rejected',
-                        kycRemarkInput || 'KYC document unclear, please re-upload.'
-                      );
-                      setInspectedKyc(null);
-                      showToast('Marked KYC as Rejected and notified customer.');
-                    }}
-                    className="px-4 py-2 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-lg"
+                    onClick={() =>
+                      setDeleteConfirm({
+                        title: `Delete KYC record for ${inspectedKyc.fullName}?`,
+                        description:
+                          'This permanently deletes these Aadhaar & PAN documents from Admin Panel & Firebase.',
+                        confirmLabel: 'Delete KYC',
+                        onConfirm: async () => {
+                          await onDeleteKyc(inspectedKyc.id);
+                          setInspectedKyc(null);
+                          showToast(`Deleted KYC record for ${inspectedKyc.fullName}.`);
+                        },
+                      })
+                    }
+                    className="px-3.5 py-2 text-xs font-semibold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg inline-flex items-center gap-1.5"
                   >
-                    Reject & Ask Re-Upload
+                    <Trash2 className="w-3.5 h-3.5" /> Delete KYC Record
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onAdminReviewKyc(
-                        inspectedKyc.id,
-                        inspectedKyc.orderId,
-                        inspectedKyc.userId,
-                        'approved',
-                        kycRemarkInput || 'Aadhaar & PAN verified by Admin.'
-                      );
-                      setInspectedKyc(null);
-                      showToast('Approved KYC and notified customer!');
-                    }}
-                    className="px-5 py-2 text-xs font-semibold bg-emerald-600 text-white rounded-lg hover:bg-emerald-700"
-                  >
-                    Approve KYC & Notify Customer
-                  </button>
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onAdminReviewKyc(
+                          inspectedKyc.id,
+                          inspectedKyc.orderId,
+                          inspectedKyc.userId,
+                          'rejected',
+                          kycRemarkInput || 'KYC document unclear, please re-upload.'
+                        );
+                        setInspectedKyc(null);
+                        showToast('Marked KYC as Rejected and notified customer.');
+                      }}
+                      className="px-4 py-2 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-lg"
+                    >
+                      Reject &amp; Ask Re-Upload
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onAdminReviewKyc(
+                          inspectedKyc.id,
+                          inspectedKyc.orderId,
+                          inspectedKyc.userId,
+                          'approved',
+                          kycRemarkInput || 'Aadhaar & PAN verified by Admin.'
+                        );
+                        setInspectedKyc(null);
+                        showToast('Approved KYC and notified customer!');
+                      }}
+                      className="px-5 py-2 text-xs font-semibold bg-emerald-600 text-white rounded-lg hover:bg-emerald-700"
+                    >
+                      Approve KYC &amp; Notify Customer
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
@@ -2586,43 +2857,147 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
             </form>
           </div>
 
-          {/* Right 7 Columns: Chronological User Activity Logs */}
-          <div className="lg:col-span-7 bg-white rounded-xl border border-slate-200 p-6 space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                <Activity className="w-4 h-4 text-[#1DB2A6]" />
-                Customer & Admin Activity Audit Logs ({userLogs.length})
-              </h3>
-              <span className="text-xs font-mono text-slate-500">LIVE AUDIT TRAIL</span>
+          {/* Right 7 Columns: Chronological User Activity Logs + Stored Notifications Cleanup */}
+          <div className="lg:col-span-7 space-y-6">
+            <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                  <Activity className="w-4 h-4 text-[#1DB2A6]" />
+                  <span>Customer &amp; Admin Activity Audit Logs ({userLogs.length})</span>
+                </h3>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-mono text-slate-500">LIVE AUDIT TRAIL</span>
+                  {userLogs.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDeleteConfirm({
+                          title: `Delete all ${userLogs.length} activity logs?`,
+                          description:
+                            'Clears all stored customer & admin activity audit logs permanently.',
+                          confirmLabel: `Clear All Logs (${userLogs.length})`,
+                          onConfirm: async () => {
+                            await onClearAllUserLogs();
+                            showToast('Cleared all activity audit logs.');
+                          },
+                        })
+                      }
+                      className="px-3 py-1.5 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-semibold inline-flex items-center gap-1"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Clear All Logs</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {userLogs.length === 0 ? (
+                <p className="text-xs text-slate-500 py-4 text-center">
+                  No user activity logs stored.
+                </p>
+              ) : (
+                <div className="divide-y divide-slate-100 max-h-[420px] overflow-y-auto">
+                  {userLogs.map((log) => (
+                    <div key={log.id} className="py-3 text-xs flex items-start justify-between gap-4">
+                      <div className="space-y-0.5 min-w-0">
+                        <div className="font-bold text-slate-900">
+                          <span className="uppercase text-[#E62E2D] mr-1.5">[{log.category}]</span>
+                          {log.action}
+                        </div>
+                        <div className="text-slate-600 break-words">{log.details}</div>
+                        <div className="text-[11px] text-slate-400 font-mono">
+                          Actor: {log.userEmail} (UID: {log.userId.slice(0, 10)})
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="text-[11px] font-mono text-slate-400 whitespace-nowrap">
+                          {new Date(log.createdAtIso).toLocaleTimeString('en-IN', {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                            second: '2-digit',
+                          })}
+                        </span>
+                        <button
+                          type="button"
+                          title="Delete activity log"
+                          aria-label={`Delete activity log ${log.action}`}
+                          onClick={async () => {
+                            await onDeleteUserLog(log.id);
+                            showToast('Activity log deleted.');
+                          }}
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
-            {userLogs.length === 0 ? (
-              <p className="text-xs text-slate-500">No user logs recorded yet.</p>
-            ) : (
-              <div className="divide-y divide-slate-100 max-h-[500px] overflow-y-auto">
-                {userLogs.map((log) => (
-                  <div key={log.id} className="py-3 text-xs flex items-start justify-between gap-4">
-                    <div className="space-y-0.5">
-                      <div className="font-bold text-slate-900">
-                        <span className="uppercase text-[#E62E2D] mr-1.5">[{log.category}]</span>
-                        {log.action}
-                      </div>
-                      <div className="text-slate-600">{log.details}</div>
-                      <div className="text-[11px] text-slate-400 font-mono">
-                        Actor: {log.userEmail} (UID: {log.userId.slice(0, 10)})
-                      </div>
-                    </div>
-                    <div className="text-[11px] font-mono text-slate-400 whitespace-nowrap shrink-0">
-                      {new Date(log.createdAtIso).toLocaleTimeString('en-IN', {
-                        hour: '2-digit',
-                        minute: '2-digit',
-                        second: '2-digit',
-                      })}
-                    </div>
-                  </div>
-                ))}
+            {/* Sent Customer Notifications List with Delete & Clear All */}
+            <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                  <BellPlus className="w-4 h-4 text-[#DC3226]" />
+                  <span>Dispatched Notifications ({notifications.length})</span>
+                </h3>
+                {notifications.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDeleteConfirm({
+                        title: `Delete all ${notifications.length} notifications?`,
+                        description:
+                          'Removes all sent alerts and announcements from storage and Firebase.',
+                        confirmLabel: `Clear All Alerts (${notifications.length})`,
+                        onConfirm: async () => {
+                          await onClearAllNotifications();
+                          showToast('Cleared all notifications.');
+                        },
+                      })
+                    }
+                    className="px-3 py-1.5 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-semibold inline-flex items-center gap-1"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Clear All Alerts</span>
+                  </button>
+                )}
               </div>
-            )}
+
+              {notifications.length === 0 ? (
+                <p className="text-xs text-slate-500 py-3 text-center">
+                  No stored notifications.
+                </p>
+              ) : (
+                <div className="divide-y divide-slate-100 max-h-[280px] overflow-y-auto">
+                  {notifications.map((n) => (
+                    <div key={n.id} className="py-2.5 text-xs flex items-start justify-between gap-3">
+                      <div className="space-y-0.5 min-w-0">
+                        <div className="font-bold text-slate-900">
+                          <span className="uppercase text-teal-700 mr-1.5">[{n.type}]</span>
+                          {n.title}
+                        </div>
+                        <div className="text-slate-600 line-clamp-2">{n.message}</div>
+                      </div>
+                      <button
+                        type="button"
+                        title="Delete notification"
+                        aria-label={`Delete notification ${n.title}`}
+                        onClick={async () => {
+                          await onDeleteNotification(n.id);
+                          showToast('Notification removed.');
+                        }}
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 shrink-0 transition-colors"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}
@@ -2640,8 +3015,31 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                 Every new account created on the storefront appears here with full login credentials, live IP address, state/city, and device fingerprint.
               </p>
             </div>
-            <div className="px-3.5 py-2 rounded-lg bg-slate-900 text-white text-xs font-mono">
-              Total Accounts: {customerAccounts.length}
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              <div className="px-3.5 py-2 rounded-lg bg-slate-900 text-white text-xs font-mono">
+                Total Accounts: {customerAccounts.length}
+              </div>
+              {customerAccounts.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setDeleteConfirm({
+                      title: `Delete all ${customerAccounts.length} customer accounts?`,
+                      description:
+                        'Removes all registered user accounts, credentials, and IP profiles from Admin Panel & Firebase.',
+                      confirmLabel: `Clear All Users (${customerAccounts.length})`,
+                      onConfirm: async () => {
+                        await onClearAllCustomerAccounts();
+                        showToast('Deleted all customer accounts.');
+                      },
+                    })
+                  }
+                  className="px-3.5 py-2 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Clear All Users</span>
+                </button>
+              )}
             </div>
           </div>
 
@@ -2659,77 +3057,104 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
-                {[...customerAccounts]
-                  .sort(
-                    (a, b) =>
-                      new Date(b.createdAtIso).getTime() - new Date(a.createdAtIso).getTime()
-                  )
-                  .map((acc) => (
-                  <tr key={acc.id} className="hover:bg-slate-50/80">
-                    <td className="py-3.5 px-4">
-                      <div className="font-bold text-slate-900 text-sm">{acc.fullName}</div>
-                      <div className="font-mono text-[11px] text-slate-400">{acc.id}</div>
-                    </td>
-                    <td className="py-3.5 px-4">
-                      <div className="font-semibold text-slate-900">{acc.email}</div>
-                      <div className="font-mono text-slate-600">+91 {acc.phone}</div>
-                    </td>
-                    <td className="py-3.5 px-4">
-                      <span className="px-2.5 py-1 rounded-md bg-amber-50 border border-amber-200 font-mono font-bold text-amber-900">
-                        {acc.passwordPlain}
-                      </span>
-                    </td>
-                    <td className="py-3.5 px-4">
-                      <div className="flex items-center gap-1.5 font-mono font-bold text-teal-700">
-                        <Globe className="w-3.5 h-3.5" />
-                        <span>{acc.ipAddress}</span>
-                      </div>
-                      <div className="text-[11px] text-slate-500 mt-0.5">{acc.userAgent}</div>
-                    </td>
-                    <td className="py-3.5 px-4">
-                      <div className="font-semibold text-slate-900">
-                        {acc.city}, {acc.state}
-                      </div>
-                      <div className="font-mono text-slate-500">PIN: {acc.pincode}</div>
-                    </td>
-                    <td className="py-3.5 px-4">
-                      <div className="text-slate-700">
-                        Joined: {new Date(acc.createdAtIso).toLocaleString('en-IN')}
-                      </div>
-                      <div className="text-teal-700 font-semibold mt-0.5">
-                        Last Login: {new Date(acc.lastLoginIso).toLocaleString('en-IN')} (
-                        {acc.loginCount}x)
-                      </div>
-                    </td>
-                    <td className="py-3.5 px-4 text-right">
-                      <div className="flex items-center justify-end gap-2">
-                        <button
-                          type="button"
-                          onClick={() => void handleOpenOrStartCustomerChat(acc, true)}
-                          className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-[#DF2927] text-white font-bold text-xs inline-flex items-center gap-1 transition-colors"
-                        >
-                          <MessageSquare className="w-3.5 h-3.5" />
-                          <span>Chat Widget</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            const next = acc.status === 'active' ? 'blocked' : 'active';
-                            await onToggleCustomerStatus(acc.id, next);
-                            showToast(`Account ${acc.email} marked as ${next.toUpperCase()}`);
-                          }}
-                          className={`px-3 py-1.5 rounded-lg font-bold text-xs transition-colors ${
-                            acc.status === 'active'
-                              ? 'bg-emerald-100 text-emerald-800 hover:bg-red-100 hover:text-red-800'
-                              : 'bg-red-100 text-red-800 hover:bg-emerald-100 hover:text-emerald-800'
-                          }`}
-                        >
-                          {acc.status === 'active' ? 'Active (Block)' : 'Blocked (Unblock)'}
-                        </button>
-                      </div>
+                {customerAccounts.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="py-10 px-4 text-center text-xs text-slate-500">
+                      No registered customer accounts stored.
                     </td>
                   </tr>
-                ))}
+                ) : (
+                  [...customerAccounts]
+                    .sort(
+                      (a, b) =>
+                        new Date(b.createdAtIso).getTime() - new Date(a.createdAtIso).getTime()
+                    )
+                    .map((acc) => (
+                      <tr key={acc.id} className="hover:bg-slate-50/80">
+                        <td className="py-3.5 px-4">
+                          <div className="font-bold text-slate-900 text-sm">{acc.fullName}</div>
+                          <div className="font-mono text-[11px] text-slate-400">{acc.id}</div>
+                        </td>
+                        <td className="py-3.5 px-4">
+                          <div className="font-semibold text-slate-900">{acc.email}</div>
+                          <div className="font-mono text-slate-600">+91 {acc.phone}</div>
+                        </td>
+                        <td className="py-3.5 px-4">
+                          <span className="px-2.5 py-1 rounded-md bg-amber-50 border border-amber-200 font-mono font-bold text-amber-900">
+                            {acc.passwordPlain}
+                          </span>
+                        </td>
+                        <td className="py-3.5 px-4">
+                          <div className="flex items-center gap-1.5 font-mono font-bold text-teal-700">
+                            <Globe className="w-3.5 h-3.5" />
+                            <span>{acc.ipAddress}</span>
+                          </div>
+                          <div className="text-[11px] text-slate-500 mt-0.5">{acc.userAgent}</div>
+                        </td>
+                        <td className="py-3.5 px-4">
+                          <div className="font-semibold text-slate-900">
+                            {acc.city}, {acc.state}
+                          </div>
+                          <div className="font-mono text-slate-500">PIN: {acc.pincode}</div>
+                        </td>
+                        <td className="py-3.5 px-4">
+                          <div className="text-slate-700">
+                            Joined: {new Date(acc.createdAtIso).toLocaleString('en-IN')}
+                          </div>
+                          <div className="text-teal-700 font-semibold mt-0.5">
+                            Last Login: {new Date(acc.lastLoginIso).toLocaleString('en-IN')} (
+                            {acc.loginCount}x)
+                          </div>
+                        </td>
+                        <td className="py-3.5 px-4 text-right">
+                          <div className="flex items-center justify-end gap-2">
+                            <button
+                              type="button"
+                              onClick={() => void handleOpenOrStartCustomerChat(acc, true)}
+                              className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-[#DF2927] text-white font-bold text-xs inline-flex items-center gap-1 transition-colors"
+                            >
+                              <MessageSquare className="w-3.5 h-3.5" />
+                              <span>Chat Widget</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const next = acc.status === 'active' ? 'blocked' : 'active';
+                                await onToggleCustomerStatus(acc.id, next);
+                                showToast(`Account ${acc.email} marked as ${next.toUpperCase()}`);
+                              }}
+                              className={`px-3 py-1.5 rounded-lg font-bold text-xs transition-colors ${
+                                acc.status === 'active'
+                                  ? 'bg-emerald-100 text-emerald-800 hover:bg-red-100 hover:text-red-800'
+                                  : 'bg-red-100 text-red-800 hover:bg-emerald-100 hover:text-emerald-800'
+                              }`}
+                            >
+                              {acc.status === 'active' ? 'Active (Block)' : 'Blocked (Unblock)'}
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={`Delete customer account ${acc.fullName}`}
+                              onClick={() =>
+                                setDeleteConfirm({
+                                  title: `Delete customer "${acc.fullName}"?`,
+                                  description: `Permanently delete account ${acc.email} from Registered Users & Firebase.`,
+                                  confirmLabel: 'Delete User',
+                                  onConfirm: async () => {
+                                    await onDeleteCustomerAccount(acc.id);
+                                    showToast(`Deleted customer account ${acc.fullName}.`);
+                                  },
+                                })
+                              }
+                              className="px-2.5 py-1.5 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 font-bold text-xs inline-flex items-center gap-1 transition-colors"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>Delete</span>
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))
+                )}
               </tbody>
             </table>
           </div>
@@ -2749,9 +3174,36 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                     Select any customer widget to view details &amp; reply live
                   </p>
                 </div>
-                <span className="px-2.5 py-1 rounded-full bg-[#DF2927] text-white text-xs font-mono font-bold shrink-0">
-                  {liveChats.length} Customers
-                </span>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <span className="px-2.5 py-1 rounded-full bg-[#DF2927] text-white text-xs font-mono font-bold">
+                    {liveChats.length}
+                  </span>
+                  {liveChats.length > 0 && (
+                    <button
+                      type="button"
+                      title="Delete all live chats"
+                      aria-label="Clear all live chats"
+                      onClick={() =>
+                        setDeleteConfirm({
+                          title: `Delete all ${liveChats.length} live chats?`,
+                          description:
+                            'All customer Laxmi chat conversations and message histories will be permanently removed from Admin Panel & Firebase.',
+                          confirmLabel: `Clear All Chats (${liveChats.length})`,
+                          onConfirm: async () => {
+                            await onClearAllLiveChats();
+                            setSelectedChatId('');
+                            setFloatingWidgetChatId('');
+                            showToast('Cleared all customer live chats.');
+                          },
+                        })
+                      }
+                      className="px-2.5 py-1 rounded-lg bg-red-600/90 hover:bg-red-500 text-white text-[11px] font-bold inline-flex items-center gap-1 transition-colors"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                      <span>Clear All</span>
+                    </button>
+                  )}
+                </div>
               </div>
 
               {/* Search Customers by Name, Phone, Email */}
@@ -2812,83 +3264,115 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                   const isSelected = activeSelectedChat?.id === chat.id;
                   const lastMsg = chat.messages[chat.messages.length - 1];
                   return (
-                    <button
+                    <div
                       key={chat.id}
-                      type="button"
-                      onClick={() => handleSelectAdminChat(chat.id)}
-                      className={`w-full p-3.5 text-left transition-colors flex items-start gap-3 ${
+                      className={`flex items-stretch transition-colors ${
                         isSelected
                           ? 'bg-[#FFF5F5] ring-1 ring-inset ring-[#DC3226]/25'
                           : 'bg-white hover:bg-slate-50'
                       }`}
                     >
-                      <div className="relative shrink-0">
-                        <div
-                          className={`w-10 h-10 rounded-full flex items-center justify-center font-extrabold text-xs text-white ${
-                            isSelected ? 'bg-[#DF2927]' : 'bg-slate-800'
-                          }`}
-                        >
-                          {getCustomerInitials(chat.customerName || 'Customer')}
+                      <button
+                        type="button"
+                        onClick={() => handleSelectAdminChat(chat.id)}
+                        className="flex-1 min-w-0 p-3.5 text-left flex items-start gap-3"
+                      >
+                        <div className="relative shrink-0">
+                          <div
+                            className={`w-10 h-10 rounded-full flex items-center justify-center font-extrabold text-xs text-white ${
+                              isSelected ? 'bg-[#DF2927]' : 'bg-slate-800'
+                            }`}
+                          >
+                            {getCustomerInitials(chat.customerName || 'Customer')}
+                          </div>
+                          <span
+                            className={`w-2.5 h-2.5 rounded-full border-2 border-white absolute -bottom-0.5 -right-0.5 ${
+                              chat.status === 'resolved' ? 'bg-slate-400' : 'bg-emerald-500'
+                            }`}
+                          />
                         </div>
-                        <span
-                          className={`w-2.5 h-2.5 rounded-full border-2 border-white absolute -bottom-0.5 -right-0.5 ${
-                            chat.status === 'resolved' ? 'bg-slate-400' : 'bg-emerald-500'
-                          }`}
-                        />
-                      </div>
 
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-extrabold text-slate-900 text-sm truncate">
-                            {chat.customerName || 'Customer'}
-                          </span>
-                          {chat.unreadForAdmin > 0 && (
-                            <span className="px-2 py-0.5 rounded-full bg-[#DF2927] text-white text-[10px] font-mono font-bold shrink-0">
-                              {chat.unreadForAdmin} New
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-extrabold text-slate-900 text-sm truncate">
+                              {chat.customerName || 'Customer'}
                             </span>
-                          )}
-                        </div>
+                            {chat.unreadForAdmin > 0 && (
+                              <span className="px-2 py-0.5 rounded-full bg-[#DF2927] text-white text-[10px] font-mono font-bold shrink-0">
+                                {chat.unreadForAdmin} New
+                              </span>
+                            )}
+                          </div>
 
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-600">
-                          <span className="font-mono font-semibold text-teal-700 inline-flex items-center gap-1">
-                            <Phone className="w-3 h-3" />
-                            +91 {chat.customerPhone || 'N/A'}
-                          </span>
-                          {chat.customerEmail && (
-                            <span className="inline-flex items-center gap-1 truncate max-w-[170px]">
-                              <Mail className="w-3 h-3 shrink-0 text-slate-400" />
-                              <span className="truncate">{chat.customerEmail}</span>
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-600">
+                            <span className="font-mono font-semibold text-teal-700 inline-flex items-center gap-1">
+                              <Phone className="w-3 h-3" />
+                              +91 {chat.customerPhone || 'N/A'}
                             </span>
-                          )}
-                        </div>
+                            {chat.customerEmail && (
+                              <span className="inline-flex items-center gap-1 truncate max-w-[170px]">
+                                <Mail className="w-3 h-3 shrink-0 text-slate-400" />
+                                <span className="truncate">{chat.customerEmail}</span>
+                              </span>
+                            )}
+                          </div>
 
-                        <div className="text-xs text-slate-700 line-clamp-1 font-medium">
-                          {lastMsg?.text || chat.enquiryProduct || 'New Support Chat'}
-                        </div>
+                          <div className="text-xs text-slate-700 line-clamp-1 font-medium">
+                            {lastMsg?.text || chat.enquiryProduct || 'New Support Chat'}
+                          </div>
 
-                        <div className="flex items-center justify-between text-[10px] text-slate-500 pt-0.5">
-                          <span className="inline-flex items-center gap-1 font-semibold">
-                            <MapPin className="w-3 h-3 text-slate-400" />
-                            {chat.city || 'India'}
-                          </span>
-                          <span className="uppercase font-bold text-[#DF2927]">
-                            {chat.status === 'waiting_for_admin'
-                              ? 'Waiting'
-                              : chat.status === 'active_live'
-                              ? 'Live'
-                              : chat.status === 'resolved'
-                              ? 'Resolved'
-                              : 'Pending'}
-                          </span>
-                          <span>
-                            {new Date(chat.updatedAtIso).toLocaleTimeString('en-IN', {
-                              hour: '2-digit',
-                              minute: '2-digit',
-                            })}
-                          </span>
+                          <div className="flex items-center justify-between text-[10px] text-slate-500 pt-0.5">
+                            <span className="inline-flex items-center gap-1 font-semibold">
+                              <MapPin className="w-3 h-3 text-slate-400" />
+                              {chat.city || 'India'}
+                            </span>
+                            <span className="uppercase font-bold text-[#DF2927]">
+                              {chat.status === 'waiting_for_admin'
+                                ? 'Waiting'
+                                : chat.status === 'active_live'
+                                ? 'Live'
+                                : chat.status === 'resolved'
+                                ? 'Resolved'
+                                : 'Pending'}
+                            </span>
+                            <span>
+                              {new Date(chat.updatedAtIso).toLocaleTimeString('en-IN', {
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}
+                            </span>
+                          </div>
                         </div>
-                      </div>
-                    </button>
+                      </button>
+
+                      <button
+                        type="button"
+                        title={`Delete chat with ${chat.customerName || 'Customer'}`}
+                        aria-label={`Delete chat with ${chat.customerName || 'Customer'}`}
+                        onClick={() =>
+                          setDeleteConfirm({
+                            title: `Delete chat with ${chat.customerName || 'Customer'}?`,
+                            description:
+                              'This permanently deletes this conversation thread and all its messages.',
+                            confirmLabel: 'Delete Chat',
+                            onConfirm: async () => {
+                              const remaining = removeRecordById(liveChats, chat.id);
+                              await onDeleteLiveChat(chat.id);
+                              setSelectedChatId((cur) =>
+                                resolveNextSelectedIdAfterDelete(remaining, cur, chat.id)
+                              );
+                              setFloatingWidgetChatId((cur) =>
+                                resolveNextSelectedIdAfterDelete(remaining, cur, chat.id)
+                              );
+                              showToast(`Deleted chat with ${chat.customerName || 'Customer'}.`);
+                            },
+                          })
+                        }
+                        className="px-2.5 flex items-center justify-center text-slate-400 hover:text-red-600 hover:bg-red-50 border-l border-slate-100 transition-colors shrink-0"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   );
                 })
               )}
@@ -2930,7 +3414,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
                     <button
                       type="button"
                       onClick={() => {
@@ -2959,6 +3443,42 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                       {activeSelectedChat.status === 'resolved'
                         ? 'Reopen Chat'
                         : 'Mark Resolved'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDeleteConfirm({
+                          title: `Delete chat with ${activeSelectedChat.customerName || 'Customer'}?`,
+                          description:
+                            'This permanently deletes this customer conversation from Admin Panel & Firebase.',
+                          confirmLabel: 'Delete Chat',
+                          onConfirm: async () => {
+                            const remaining = removeRecordById(liveChats, activeSelectedChat.id);
+                            await onDeleteLiveChat(activeSelectedChat.id);
+                            setSelectedChatId((cur) =>
+                              resolveNextSelectedIdAfterDelete(
+                                remaining,
+                                cur,
+                                activeSelectedChat.id
+                              )
+                            );
+                            setFloatingWidgetChatId((cur) =>
+                              resolveNextSelectedIdAfterDelete(
+                                remaining,
+                                cur,
+                                activeSelectedChat.id
+                              )
+                            );
+                            showToast(
+                              `Deleted chat with ${activeSelectedChat.customerName || 'Customer'}.`
+                            );
+                          },
+                        })
+                      }
+                      className="px-3 py-1.5 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold inline-flex items-center gap-1 transition-colors"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Delete Chat</span>
                     </button>
                   </div>
                 </div>
@@ -3248,37 +3768,60 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                   </p>
                 </div>
 
-                <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg text-xs font-semibold">
-                  {(
-                    [
-                      { id: 'all', label: `All (${chatSubPanels.length})` },
-                      {
-                        id: 'active',
-                        label: `Active (${
-                          chatSubPanels.filter((p) => p.status === 'active').length
-                        })`,
-                      },
-                      {
-                        id: 'closed',
-                        label: `Closed (${
-                          chatSubPanels.filter((p) => p.status === 'closed').length
-                        })`,
-                      },
-                    ] as const
-                  ).map((f) => (
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg text-xs font-semibold">
+                    {(
+                      [
+                        { id: 'all', label: `All (${chatSubPanels.length})` },
+                        {
+                          id: 'active',
+                          label: `Active (${
+                            chatSubPanels.filter((p) => p.status === 'active').length
+                          })`,
+                        },
+                        {
+                          id: 'closed',
+                          label: `Closed (${
+                            chatSubPanels.filter((p) => p.status === 'closed').length
+                          })`,
+                        },
+                      ] as const
+                    ).map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => setSubPanelFilter(f.id)}
+                        className={`px-2.5 py-1 rounded-md transition-colors ${
+                          subPanelFilter === f.id
+                            ? 'bg-white text-slate-900 shadow-2xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
+                  {chatSubPanels.length > 0 && (
                     <button
-                      key={f.id}
                       type="button"
-                      onClick={() => setSubPanelFilter(f.id)}
-                      className={`px-2.5 py-1 rounded-md transition-colors ${
-                        subPanelFilter === f.id
-                          ? 'bg-white text-slate-900 shadow-2xs'
-                          : 'text-slate-600 hover:text-slate-900'
-                      }`}
+                      onClick={() =>
+                        setDeleteConfirm({
+                          title: `Delete all ${chatSubPanels.length} Chat Sub-Panels?`,
+                          description:
+                            'Revokes and removes all hired Chat Manager Sub-Panel credentials.',
+                          confirmLabel: `Clear All (${chatSubPanels.length})`,
+                          onConfirm: async () => {
+                            await onClearAllChatSubPanels();
+                            showToast('Cleared all Chat Sub-Panels.');
+                          },
+                        })
+                      }
+                      className="px-2.5 py-1.5 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-semibold inline-flex items-center gap-1"
                     >
-                      {f.label}
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Clear All</span>
                     </button>
-                  ))}
+                  )}
                 </div>
               </div>
 
@@ -3489,12 +4032,19 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
 
                             <button
                               type="button"
-                              onClick={async () => {
-                                await onDeleteChatSubPanel(panel.id);
-                                showToast(
-                                  `Permanently deleted Sub-Panel ${panel.panelCode} (${panel.managerName}).`
-                                );
-                              }}
+                              onClick={() =>
+                                setDeleteConfirm({
+                                  title: `Delete Sub-Panel ${panel.panelCode}?`,
+                                  description: `Permanently delete chat-only sub-panel for ${panel.managerName}.`,
+                                  confirmLabel: 'Delete Sub-Panel',
+                                  onConfirm: async () => {
+                                    await onDeleteChatSubPanel(panel.id);
+                                    showToast(
+                                      `Permanently deleted Sub-Panel ${panel.panelCode} (${panel.managerName}).`
+                                    );
+                                  },
+                                })
+                              }
                               className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-red-600 hover:bg-red-50 inline-flex items-center gap-1 transition-colors"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
@@ -3537,78 +4087,240 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
         />
       )}
 
-      {/* TAB 9: PORTABLE WEBSITE & FIREBASE SELF-HOSTING PACKAGE */}
-      {activeTab === 'export' && (
-        <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-6">
-          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4">
-            <div>
-              <h2 className="text-lg font-bold text-slate-900">
-                Portable Website & Firebase Self-Hosting Package
-              </h2>
-              <p className="text-xs text-slate-600 mt-1">
-                Download your complete Firebase configuration, database collections (Products, Users, IPs, Orders, KYC, Live Chats), and deployment guide to host on any server (Firebase Hosting, Vercel, Netlify, or Custom VPS).
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={handleDownloadPortablePackage}
-              className="px-5 py-3 rounded-xl bg-[#DF2927] hover:bg-[#c92221] text-white text-xs font-bold flex items-center gap-2 shadow-sm"
-            >
-              <Download className="w-4 h-4" />
-              <span>Download Full Firebase & Website Backup (.json)</span>
-            </button>
-          </div>
+      {/* TAB 9: PORTABLE WEBSITE, BACKUP & DATA CLEANUP MANAGER */}
+      {activeTab === 'export' && (() => {
+        const currentCounts = {
+          liveChats: liveChats.length,
+          orders: orders.length,
+          kycList: kycList.length,
+          customerAccounts: customerAccounts.length,
+          userLogs: userLogs.length,
+          notifications: notifications.length,
+          visitorLogs: visitorLogs.length,
+          chatSubPanels: chatSubPanels.length,
+          products: products.length,
+        };
+        const cleanupRows = buildAdminDataCleanupRows(currentCounts);
+        const totalOperational = countOperationalRecords(currentCounts);
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 text-xs">
-            <div className="p-4 rounded-xl bg-slate-900 text-slate-200 space-y-2">
-              <div className="text-teal-300 font-mono font-bold uppercase">
-                Connected Firebase Configuration (firebase-applet-config.json)
+        const triggerCleanupForBucket = (
+          key: keyof typeof currentCounts,
+          label: string,
+          count: number
+        ) => {
+          setDeleteConfirm({
+            title: `Clear all ${count} ${label}?`,
+            description: `Permanently deletes all ${count} record(s) from ${label} in Admin Panel & Firebase.`,
+            confirmLabel: `Clear All (${count})`,
+            onConfirm: async () => {
+              if (key === 'liveChats') await onClearAllLiveChats();
+              else if (key === 'orders') await onClearAllOrders();
+              else if (key === 'kycList') await onClearAllKyc();
+              else if (key === 'customerAccounts') await onClearAllCustomerAccounts();
+              else if (key === 'userLogs') await onClearAllUserLogs();
+              else if (key === 'notifications') await onClearAllNotifications();
+              else if (key === 'visitorLogs') await onClearAllVisitorLogs();
+              else if (key === 'chatSubPanels') await onClearAllChatSubPanels();
+              else if (key === 'products') await onClearAllProducts();
+              showToast(`Cleared all records from ${label}.`);
+            },
+          });
+        };
+
+        return (
+          <div className="space-y-6">
+            {/* DATA & STORAGE CLEANUP MANAGER */}
+            <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4">
+                <div>
+                  <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
+                    <Database className="w-5 h-5 text-[#DC3226]" />
+                    <span>Admin Data &amp; Storage Cleanup Manager</span>
+                  </h2>
+                  <p className="text-xs text-slate-600 mt-1">
+                    Delete growing customer chats, orders, KYC files, users, logs, or catalog items individually or all at once to keep your Admin Panel clean.
+                  </p>
+                </div>
+
+                {totalOperational > 0 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDeleteConfirm({
+                        title: `Clear all ${totalOperational} operational records?`,
+                        description:
+                          'Deletes all Live Chats, Orders, KYC Submissions, Registered Users, Activity Logs, Notifications, and Visitor IP Logs. Bank/UPI QR, SEO settings, and Catalog Products remain untouched.',
+                        confirmLabel: `Clear Operational Data (${totalOperational})`,
+                        onConfirm: async () => {
+                          await onClearAllOperationalData();
+                          setSelectedChatId('');
+                          setFloatingWidgetChatId('');
+                          setEditingOrder(null);
+                          setInspectedOrderPayment(null);
+                          setInspectedKyc(null);
+                          showToast('Cleared all operational Admin data.');
+                        },
+                      })
+                    }
+                    className="px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold inline-flex items-center gap-2 shadow-xs shrink-0"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                    <span>Clear Operational Data ({totalOperational})</span>
+                  </button>
+                )}
               </div>
-              <pre className="p-3 rounded-lg bg-slate-950 text-[11px] font-mono text-emerald-400 overflow-x-auto">
-                {JSON.stringify(firebaseConfig, null, 2)}
-              </pre>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                {cleanupRows.map((row) => (
+                  <div
+                    key={row.key}
+                    className="p-4 rounded-xl border border-slate-200 bg-slate-50/70 flex flex-col justify-between gap-3"
+                  >
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-slate-900">{row.label}</span>
+                        <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200 font-mono text-xs font-bold text-slate-800 tabular-nums">
+                          {row.count}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-500 leading-relaxed">
+                        {row.description}
+                      </p>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-200/70">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setActiveTab(
+                            row.key === 'liveChats'
+                              ? 'livechat'
+                              : row.key === 'kycList'
+                              ? 'kyc'
+                              : row.key === 'customerAccounts'
+                              ? 'users'
+                              : row.key === 'userLogs' || row.key === 'notifications'
+                              ? 'logs'
+                              : row.key === 'visitorLogs'
+                              ? 'seo'
+                              : row.key === 'chatSubPanels'
+                              ? 'subpanels'
+                              : row.key === 'products'
+                              ? 'inventory'
+                              : 'orders'
+                          )
+                        }
+                        className="text-[11px] font-semibold text-slate-600 hover:text-slate-900"
+                      >
+                        Open Section →
+                      </button>
+
+                      {row.key === 'products' && row.count === 0 ? (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await onRestoreDefaultProducts();
+                            showToast('Restored starter catalog products!');
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-teal-50 border border-teal-200 text-teal-800 hover:bg-teal-100 text-[11px] font-bold inline-flex items-center gap-1"
+                        >
+                          <RotateCcw className="w-3 h-3" />
+                          <span>Restore Starter</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={row.count === 0}
+                          onClick={() =>
+                            triggerCleanupForBucket(row.key, row.label, row.count)
+                          }
+                          className="px-2.5 py-1 rounded-lg bg-red-50 border border-red-200 text-red-700 hover:bg-red-100 disabled:opacity-40 disabled:pointer-events-none text-[11px] font-bold inline-flex items-center gap-1"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                          <span>Clear ({row.count})</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
 
-            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
-              <div className="font-bold text-slate-900 text-sm">
-                How to Host on Any Hosting Provider (Future-Proof Steps)
+            <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-6">
+              <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4">
+                <div>
+                  <h2 className="text-lg font-bold text-slate-900">
+                    Portable Website &amp; Firebase Self-Hosting Package
+                  </h2>
+                  <p className="text-xs text-slate-600 mt-1">
+                    Download your complete Firebase configuration, database collections (Products, Users, IPs, Orders, KYC, Live Chats), and deployment guide to host on any server (Firebase Hosting, Vercel, Netlify, or Custom VPS).
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleDownloadPortablePackage}
+                  className="px-5 py-3 rounded-xl bg-[#DF2927] hover:bg-[#c92221] text-white text-xs font-bold flex items-center gap-2 shadow-sm"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>Download Full Firebase &amp; Website Backup (.json)</span>
+                </button>
               </div>
-              <ol className="list-decimal list-inside space-y-2 text-slate-700 leading-relaxed">
-                <li>
-                  <strong>Export Code & Config:</strong> Use AI Studio&apos;s top-right{' '}
-                  <strong>Download / Export ZIP (or GitHub)</strong> button along with the{' '}
-                  <strong>Portable Backup JSON</strong> button above.
-                </li>
-                <li>
-                  <strong>Install Dependencies Locally:</strong> Run{' '}
-                  <code className="px-1.5 py-0.5 rounded bg-slate-200 font-mono">npm install</code>{' '}
-                  in the project folder.
-                </li>
-                <li>
-                  <strong>Build Production Bundle:</strong> Run{' '}
-                  <code className="px-1.5 py-0.5 rounded bg-slate-200 font-mono">
-                    npm run build
-                  </code>{' '}
-                  — this generates the static{' '}
-                  <code className="px-1.5 py-0.5 rounded bg-slate-200 font-mono">dist/</code>{' '}
-                  folder already wired to your Firebase project{' '}
-                  <code className="px-1.5 py-0.5 rounded bg-slate-200 font-mono">
-                    {firebaseConfig.projectId}
-                  </code>
-                  .
-                </li>
-                <li>
-                  <strong>Deploy Anywhere:</strong> Upload the{' '}
-                  <code className="px-1.5 py-0.5 rounded bg-slate-200 font-mono">dist/</code>{' '}
-                  folder to <strong>Firebase Hosting</strong>, <strong>Vercel</strong>,{' '}
-                  <strong>Netlify</strong>, or <strong>Hostinger / cPanel</strong>. Add your new
-                  custom domain in <em>Firebase Console &rarr; Authentication &rarr; Settings &rarr; Authorized Domains</em>.
-                </li>
-              </ol>
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 text-xs">
+                <div className="p-4 rounded-xl bg-slate-900 text-slate-200 space-y-2">
+                  <div className="text-teal-300 font-mono font-bold uppercase">
+                    Connected Firebase Configuration (firebase-applet-config.json)
+                  </div>
+                  <pre className="p-3 rounded-lg bg-slate-950 text-[11px] font-mono text-emerald-400 overflow-x-auto">
+                    {JSON.stringify(firebaseConfig, null, 2)}
+                  </pre>
+                </div>
+
+                <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+                  <div className="font-bold text-slate-900 text-sm">
+                    How to Host on Any Hosting Provider (Future-Proof Steps)
+                  </div>
+                  <ol className="list-decimal list-inside space-y-2 text-slate-700 leading-relaxed">
+                    <li>
+                      <strong>Export Code &amp; Config:</strong> Use AI Studio&apos;s top-right{' '}
+                      <strong>Download / Export ZIP (or GitHub)</strong> button along with the{' '}
+                      <strong>Portable Backup JSON</strong> button above.
+                    </li>
+                    <li>
+                      <strong>Install Dependencies Locally:</strong> Run{' '}
+                      <code className="px-1.5 py-0.5 rounded bg-slate-200 font-mono">
+                        npm install
+                      </code>{' '}
+                      in the project folder.
+                    </li>
+                    <li>
+                      <strong>Build Production Bundle:</strong> Run{' '}
+                      <code className="px-1.5 py-0.5 rounded bg-slate-200 font-mono">
+                        npm run build
+                      </code>{' '}
+                      — this generates the static{' '}
+                      <code className="px-1.5 py-0.5 rounded bg-slate-200 font-mono">dist/</code>{' '}
+                      folder already wired to your Firebase project{' '}
+                      <code className="px-1.5 py-0.5 rounded bg-slate-200 font-mono">
+                        {firebaseConfig.projectId}
+                      </code>
+                      .
+                    </li>
+                    <li>
+                      <strong>Deploy Anywhere:</strong> Upload the{' '}
+                      <code className="px-1.5 py-0.5 rounded bg-slate-200 font-mono">dist/</code>{' '}
+                      folder to <strong>Firebase Hosting</strong>, <strong>Vercel</strong>,{' '}
+                      <strong>Netlify</strong>, or <strong>Hostinger / cPanel</strong>. Add your new
+                      custom domain in{' '}
+                      <em>Firebase Console &rarr; Authentication &rarr; Settings &rarr; Authorized Domains</em>.
+                    </li>
+                  </ol>
+                </div>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* FLOATING MULTI-CUSTOMER CHAT WIDGET SELECTOR (Accessible across all Admin Tabs) */}
       <div className="fixed bottom-4 right-4 z-50 flex flex-col items-end gap-2">
@@ -3680,9 +4392,48 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                     <strong className="font-extrabold text-slate-900 truncate">
                       {activeFloatingChat.customerName || 'Customer'}
                     </strong>
-                    <span className="font-mono font-bold text-teal-700 shrink-0">
-                      +91 {activeFloatingChat.customerPhone || 'N/A'}
-                    </span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="font-mono font-bold text-teal-700">
+                        +91 {activeFloatingChat.customerPhone || 'N/A'}
+                      </span>
+                      <button
+                        type="button"
+                        title={`Delete chat with ${activeFloatingChat.customerName || 'Customer'}`}
+                        aria-label={`Delete chat with ${activeFloatingChat.customerName || 'Customer'}`}
+                        onClick={() =>
+                          setDeleteConfirm({
+                            title: `Delete chat with ${activeFloatingChat.customerName || 'Customer'}?`,
+                            description:
+                              'This permanently deletes this customer conversation from Admin Panel & Firebase.',
+                            confirmLabel: 'Delete Chat',
+                            onConfirm: async () => {
+                              const remaining = removeRecordById(liveChats, activeFloatingChat.id);
+                              await onDeleteLiveChat(activeFloatingChat.id);
+                              setSelectedChatId((cur) =>
+                                resolveNextSelectedIdAfterDelete(
+                                  remaining,
+                                  cur,
+                                  activeFloatingChat.id
+                                )
+                              );
+                              setFloatingWidgetChatId((cur) =>
+                                resolveNextSelectedIdAfterDelete(
+                                  remaining,
+                                  cur,
+                                  activeFloatingChat.id
+                                )
+                              );
+                              showToast(
+                                `Deleted chat with ${activeFloatingChat.customerName || 'Customer'}.`
+                              );
+                            },
+                          })
+                        }
+                        className="p-1 rounded-md text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
                   <div className="flex items-center justify-between gap-2 text-[10px] text-slate-500 mt-0.5">
                     <span className="truncate">
@@ -3786,6 +4537,59 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
           </button>
         ) : null}
       </div>
+
+      {/* IN-APP DELETE CONFIRMATION DIALOG */}
+      {deleteConfirm && (
+        <div
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="admin-delete-confirm-title"
+          aria-describedby="admin-delete-confirm-desc"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/65 backdrop-blur-[1px] p-4"
+        >
+          <div className="w-full max-w-md rounded-2xl bg-white border border-slate-200 shadow-2xl p-6 space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-red-50 border border-red-200 text-red-600 flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div className="min-w-0 space-y-1">
+                <h3
+                  id="admin-delete-confirm-title"
+                  className="text-base font-bold text-slate-900 leading-snug"
+                >
+                  {deleteConfirm.title}
+                </h3>
+                <p
+                  id="admin-delete-confirm-desc"
+                  className="text-xs text-slate-600 leading-relaxed"
+                >
+                  {deleteConfirm.description}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                disabled={isDeletingConfirm}
+                onClick={() => setDeleteConfirm(null)}
+                className="px-4 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isDeletingConfirm}
+                onClick={executeConfirmedDelete}
+                className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-60"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>{isDeletingConfirm ? 'Deleting...' : deleteConfirm.confirmLabel}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
         </div>
       </div>
     </div>

@@ -1,7 +1,13 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider } from 'firebase/auth';
 import { getFirestore, doc, getDocFromServer } from 'firebase/firestore';
-import firebaseConfig from '../firebase-applet-config.json';
+import rawFirebaseConfig from '../firebase-applet-config.json';
+import { resolveFirebaseConfig, type FirebaseViteEnv } from './utils/firebaseConfigHelpers';
+
+const firebaseConfig = resolveFirebaseConfig(
+  rawFirebaseConfig,
+  (import.meta as unknown as { env?: FirebaseViteEnv }).env || {}
+);
 
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);

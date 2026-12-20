@@ -7,7 +7,9 @@ import {
   computeCheckoutTotals,
   formatPaymentMethodLabel,
   generateCardPaymentLinkRef,
+  generatePaymentReceiptRef,
   getCheckoutBackNavigation,
+  sanitizeCheckoutPaymentNote,
   validateStep1Details,
   validateStep2Payment,
   validateStep3Kyc,
@@ -39,6 +41,17 @@ test('PAYMENT_METHOD_OPTIONS exposes all 3 checkout payment options with clean l
     assert.equal(/admin/i.test(`${opt.title} ${opt.subtitle} ${opt.badge}`), false);
   }
   assert.match(generateCardPaymentLinkRef('Visa'), /^CARDLINK-VISA-\d{6}$/);
+  assert.match(generatePaymentReceiptRef('upi_qr'), /^UPIPAY-\d{6}$/);
+  assert.match(generatePaymentReceiptRef('bank_transfer'), /^BANKPAY-\d{6}$/);
+  assert.match(generatePaymentReceiptRef('card_payment_link'), /^CARDPAY-\d{6}$/);
+});
+
+test('sanitizeCheckoutPaymentNote strips legacy UTR prompts cleanly', () => {
+  const legacy =
+    'Scan the UPI QR code with any UPI app (GPay, PhonePe, Paytm, BHIM) or transfer via IMPS/NEFT and enter your 12-digit UTR number + upload payment screenshot below for instant order & 48-hour dispatch confirmation.';
+  const cleaned = sanitizeCheckoutPaymentNote(legacy);
+  assert.equal(/\butr\b/i.test(cleaned), false);
+  assert.match(cleaned, /upload payment screenshot below/i);
 });
 
 test('getCheckoutBackNavigation provides a valid back destination for every step', () => {
@@ -73,7 +86,7 @@ test('computeCheckoutTotals accurately sums monthly rent, deposit, and payable t
   assert.equal(totals.payableNowTotal, (prod.rent12m + prod.securityDeposit) * 2);
 });
 
-test('step validations reject missing or malformed inputs and allow safe card link requests', () => {
+test('step validations reject missing or malformed inputs and do not require UTR on payment step', () => {
   const err1 = validateStep1Details({
     fullName: 'A',
     email: 'invalid',
@@ -98,15 +111,17 @@ test('step validations reject missing or malformed inputs and allow safe card li
   });
   assert.equal(valid1, null);
 
-  const err2 = validateStep2Payment('123456789012', '', 'upi_qr');
+  const err2 = validateStep2Payment('', '', 'upi_qr');
   assert.ok(err2);
-  assert.equal(/demo|sample/i.test(err2!), false);
-  assert.equal(validateStep2Payment('123456789012', 'data:image/png;base64,abc', 'upi_qr'), null);
+  assert.equal(/demo|sample|utr/i.test(err2!), false);
+  // Proceeds with uploaded screenshot and no manual UTR entry
+  assert.equal(validateStep2Payment('', 'data:image/png;base64,abc', 'upi_qr'), null);
+  assert.equal(validateStep2Payment('', 'data:image/png;base64,abc', 'bank_transfer'), null);
   assert.equal(
-    validateStep2Payment('998877665544', 'data:image/png;base64,abc', 'bank_transfer'),
+    validateStep2Payment('', 'data:image/png;base64,abc', 'card_payment_link', 'already_paid'),
     null
   );
-  // Safe Card Payment Link request needs no raw card number or CVV and proceeds as pending approval
+  // Safe Card Payment Link request needs no raw card number, CVV, or screenshot
   assert.equal(validateStep2Payment('', '', 'card_payment_link', 'request_link'), null);
   assert.ok(validateStep2Payment('', '', 'card_payment_link', 'already_paid'));
 

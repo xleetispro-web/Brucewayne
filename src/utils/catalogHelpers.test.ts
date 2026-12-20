@@ -50,7 +50,15 @@ describe('Expanded Rentmojo Catalog Coverage & Integrity', () => {
         p.rent3m >= p.rent6m && p.rent6m >= p.rent12m && p.rent12m >= p.rent24m && p.rent24m > 0,
         `Non-progressive rental pricing for ${p.id}`
       );
-      assert.ok(p.securityDeposit > 0, `Missing deposit for ${p.id}`);
+      if (p.category === 'mobiles') {
+        assert.equal(p.securityDeposit, 0, `Expected 0 No Deposit on mobile ${p.id}`);
+        assert.ok(
+          (p.originalSecurityDeposit || 0) > 0,
+          `Missing originalSecurityDeposit on mobile ${p.id}`
+        );
+      } else {
+        assert.ok(p.securityDeposit > 0, `Missing deposit for ${p.id}`);
+      }
     }
   });
 

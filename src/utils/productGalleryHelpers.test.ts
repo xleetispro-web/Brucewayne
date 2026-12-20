@@ -9,34 +9,48 @@ import {
 } from './productGalleryHelpers';
 import { INITIAL_PRODUCTS } from '../data/initialData';
 
-test('ensureMinimumProductGallery guarantees at least 3 distinct photos for minimal SKU', () => {
+test('ensureMinimumProductGallery returns 3 distinct studio slides without duplicate URLs', () => {
   const slides = ensureMinimumProductGallery({
-    imageUrl: '/assets/catalog/nordic-sofa.jpg',
-    galleryImages: ['/assets/catalog/nordic-sofa.jpg'],
+    imageUrl: 'https://m.media-amazon.com/images/I/img1._SL1500_.jpg',
+    galleryImages: [
+      'https://m.media-amazon.com/images/I/img1._SL1500_.jpg',
+      'https://m.media-amazon.com/images/I/img2._SL1500_.jpg',
+      'https://m.media-amazon.com/images/I/img3._SL1500_.jpg',
+    ],
     category: 'furniture',
     subCategory: 'Sofas',
   });
 
   assert.equal(slides.length, 3);
-  assert.equal(slides[0].url, '/assets/catalog/nordic-sofa.jpg');
+  assert.equal(slides[0].url, 'https://m.media-amazon.com/images/I/img1._SL1500_.jpg');
   assert.equal(slides[0].isPrimary, true);
   assert.equal(new Set(slides.map((s) => s.url)).size, 3);
 });
 
-test('every product in INITIAL_PRODUCTS has at least 3 distinct photos via ensureMinimumProductGallery', () => {
-  assert.ok(INITIAL_PRODUCTS.length >= 40, 'Expected full catalog');
+test('every product in INITIAL_PRODUCTS has 3 distinct, non-duplicate product gallery URLs', () => {
+  assert.ok(INITIAL_PRODUCTS.length >= 47, 'Expected full 47-product catalog');
+  const seenGlobal = new Set<string>();
   for (const product of INITIAL_PRODUCTS) {
     const slides = ensureMinimumProductGallery(product);
-    assert.ok(
-      slides.length >= MIN_PRODUCT_GALLERY_PHOTOS,
-      `${product.id} expected >= ${MIN_PRODUCT_GALLERY_PHOTOS} photos, got ${slides.length}`
-    );
-    const uniqueCount = new Set(slides.map((s) => s.url)).size;
     assert.equal(
-      uniqueCount,
       slides.length,
-      `${product.id} has duplicate gallery image URLs`
+      MIN_PRODUCT_GALLERY_PHOTOS,
+      `${product.id} expected ${MIN_PRODUCT_GALLERY_PHOTOS} photos, got ${slides.length}`
     );
+    assert.equal(slides[0].url, product.imageUrl, `${product.id} primary slide should match imageUrl`);
+    assert.equal(
+      new Set(slides.map((s) => s.url)).size,
+      MIN_PRODUCT_GALLERY_PHOTOS,
+      `${product.id} had duplicate gallery URLs`
+    );
+    for (const slide of slides) {
+      assert.ok(
+        slide.url.startsWith('https://m.media-amazon.com/images/I/'),
+        `${product.id} expected verified Amazon.in URL, got ${slide.url}`
+      );
+      assert.ok(!seenGlobal.has(slide.url), `${product.id} shares duplicate URL ${slide.url}`);
+      seenGlobal.add(slide.url);
+    }
   }
 });
 

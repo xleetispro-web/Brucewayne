@@ -165,8 +165,31 @@ export function generateCardPaymentLinkRef(cardNetwork = 'CARD'): string {
   return `CARDLINK-${cleanNet}-${suffix}`;
 }
 
+export function generatePaymentReceiptRef(method: CheckoutPaymentMethod = 'upi_qr'): string {
+  const prefix =
+    method === 'bank_transfer'
+      ? 'BANKPAY'
+      : method === 'card_payment_link'
+      ? 'CARDPAY'
+      : 'UPIPAY';
+  const suffix = String(Math.floor(100000 + Math.random() * 900000));
+  return `${prefix}-${suffix}`;
+}
+
+export function sanitizeCheckoutPaymentNote(note: string): string {
+  const raw = String(note || '').trim();
+  if (!raw) return '';
+  return raw
+    .replace(/and\s+enter\s+your\s+(?:12-digit\s+)?utr(?:\s+number)?\s*\+\s*/gi, 'and ')
+    .replace(/enter\s+your\s+(?:12-digit\s+)?utr(?:\s+number)?\s*(?:\+|and)\s*/gi, '')
+    .replace(/,?\s*and\s+enter\s+your\s+(?:12-digit\s+)?utr(?:\s+number)?/gi, '')
+    .replace(/\b12-digit\s+UTR\s*(?:number)?\b/gi, 'payment screenshot')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
 export function validateStep2Payment(
-  utrNumber: string,
+  _utrNumber: string,
   paymentScreenshotDataUrl: string,
   paymentMethod: CheckoutPaymentMethod = 'upi_qr',
   cardMode: CardLinkSubmissionMode = 'request_link'
@@ -175,14 +198,8 @@ export function validateStep2Payment(
     return null;
   }
 
-  const cleanUtr = utrNumber.trim();
-  if (cleanUtr.length < 6) {
-    return paymentMethod === 'card_payment_link'
-      ? 'Please enter your card gateway transaction reference ID (minimum 6 characters).'
-      : 'Please enter your UPI / Bank UTR transaction reference number (minimum 6 characters).';
-  }
   if (!paymentScreenshotDataUrl) {
-    return 'Please upload your payment confirmation screenshot to continue.';
+    return 'Please upload your payment confirmation screenshot to place your order.';
   }
   return null;
 }

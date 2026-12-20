@@ -26,7 +26,7 @@ export interface ZoomViewportState {
 
 export const LIGHTBOX_ZOOM_LEVELS = [1, 2, 3] as const;
 
-const SLIDE_LABELS = ['Front View', 'Detail & Angle', 'In-Room / Close-Up', 'Gallery View'];
+const SLIDE_LABELS = ['Studio Front', 'Studio Detail', 'Close-Up View', 'Studio Angle'];
 
 export function getCategoryCompanionPhotos(
   category: ProductCategory,
@@ -66,55 +66,32 @@ export function getCategoryCompanionPhotos(
 }
 
 /**
- * Guarantees every product displays at least 3 distinct, zoomable photos
- * (even if an older Firestore document or admin-created SKU has fewer than 3).
+ * Guarantees every product displays 3 distinct studio gallery slides sourced from
+ * its product imageUrl and galleryImages (deduplicated, preserving order).
  */
 export function ensureMinimumProductGallery(
   product: Pick<RentalProduct, 'imageUrl' | 'galleryImages' | 'category' | 'subCategory'>
 ): ProductGallerySlide[] {
-  const uniqueUrls: string[] = [];
-  const pushUnique = (raw?: string) => {
-    const cleaned = (raw || '').trim();
-    if (!cleaned) return;
-    if (!uniqueUrls.includes(cleaned)) {
-      uniqueUrls.push(cleaned);
-    }
-  };
-
-  pushUnique(product.imageUrl);
-  if (Array.isArray(product.galleryImages)) {
-    for (const img of product.galleryImages) {
-      pushUnique(img);
-    }
-  }
-
-  if (uniqueUrls.length < MIN_PRODUCT_GALLERY_PHOTOS) {
-    const companions = getCategoryCompanionPhotos(product.category, product.subCategory);
-    for (const comp of companions) {
-      if (uniqueUrls.length >= MIN_PRODUCT_GALLERY_PHOTOS) break;
-      // Normalize any fallback path
-      const normalized =
-        comp === '/assets/catalog/chair-workspace-angle.jpg'
-          ? '/assets/catalog/chair-lifestyle.jpg'
-          : comp;
-      pushUnique(normalized);
-    }
-  }
-
-  // Final safety net if primary image somehow matched one of the companions
-  const universalExtras = [
-    '/assets/catalog/sofa-detail.jpg',
-    '/assets/catalog/laptop-ports-detail.jpg',
-    '/assets/catalog/tv-detail.jpg',
+  const candidates = [
+    product.imageUrl,
+    ...(Array.isArray(product.galleryImages) ? product.galleryImages : []),
+    ...getCategoryCompanionPhotos(product.category, product.subCategory),
   ];
-  for (const extra of universalExtras) {
-    if (uniqueUrls.length >= MIN_PRODUCT_GALLERY_PHOTOS) break;
-    pushUnique(extra);
+
+  const uniqueUrls: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of candidates) {
+    const clean = (raw || '').trim();
+    if (clean && !seen.has(clean)) {
+      seen.add(clean);
+      uniqueUrls.push(clean);
+      if (uniqueUrls.length === MIN_PRODUCT_GALLERY_PHOTOS) break;
+    }
   }
 
   return uniqueUrls.map((url, idx) => ({
     url,
-    label: SLIDE_LABELS[idx] || `View ${idx + 1}`,
+    label: SLIDE_LABELS[idx] || `Studio View ${idx + 1}`,
     isPrimary: idx === 0,
   }));
 }

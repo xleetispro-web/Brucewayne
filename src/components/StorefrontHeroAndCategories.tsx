@@ -10,9 +10,12 @@ import {
   ProductCategory,
   RentalProduct,
   TenureMonths,
-  getRentByTenure,
 } from '../data/initialData';
 import { ProductImage } from './ProductImage';
+import {
+  getDepositOfferBreakdown,
+  getTenureOfferBreakdown,
+} from '../utils/productPricingHelpers';
 import {
   EXTRA_TOP_CATEGORY_TILES,
   HERO_SPOTLIGHT_SLIDES,
@@ -63,14 +66,18 @@ export const StorefrontHeroAndCategories: React.FC<StorefrontHeroAndCategoriesPr
     ? [...PRIMARY_TOP_CATEGORY_TILES, ...EXTRA_TOP_CATEGORY_TILES]
     : PRIMARY_TOP_CATEGORY_TILES;
 
-  const slideMonthlyPrice = slideProduct
-    ? getRentByTenure(slideProduct, selectedTenure)
-    : 0;
+  const slideRentOffer = slideProduct
+    ? getTenureOfferBreakdown(slideProduct, selectedTenure)
+    : null;
+  const slideDepositOffer = slideProduct
+    ? getDepositOfferBreakdown(slideProduct)
+    : null;
+  const slideMonthlyPrice = slideRentOffer?.rent ?? 0;
 
   return (
-    <section className="bg-white border-b border-[#EFEFEF]">
-      <div className="max-w-[1240px] mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-8 sm:pt-9 sm:pb-11">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-7 lg:gap-9 items-start">
+    <section className="bg-white border-b border-[#EAECEF]">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-8 sm:pt-10 sm:pb-12">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-7 lg:gap-10 items-start">
           {/* LEFT COLUMN: Signature RentoMojo Red Offset Backdrop + Rounded Featured Hero Card */}
           <div className="lg:col-span-4 pt-3 pl-3 sm:pt-4 sm:pl-4">
             <div
@@ -81,7 +88,7 @@ export const StorefrontHeroAndCategories: React.FC<StorefrontHeroAndCategoriesPr
               {/* Signature RentoMojo Red Offset Accent Card peeking top-left */}
               <div
                 aria-hidden="true"
-                className="absolute -top-3.5 -left-3.5 sm:-top-4 sm:-left-4 w-[62%] h-[68%] rounded-[24px] sm:rounded-[28px] bg-[#DC3226] pointer-events-none"
+                className="absolute -top-3 -left-3 sm:-top-4 sm:-left-4 w-[62%] h-[68%] rounded-[22px] sm:rounded-[28px] bg-[#DC3226] pointer-events-none"
               />
 
               {/* Main Rounded Showcase Card */}
@@ -103,15 +110,32 @@ export const StorefrontHeroAndCategories: React.FC<StorefrontHeroAndCategoriesPr
                     });
                   }
                 }}
-                className="relative z-10 rounded-[22px] sm:rounded-[26px] overflow-hidden bg-white border border-[#E6E8EC] shadow-[0_14px_34px_rgba(15,23,42,0.09)] h-[280px] sm:h-[340px] lg:h-[400px] flex flex-col justify-between cursor-pointer group select-none"
+                className="relative z-10 rounded-[22px] sm:rounded-[26px] overflow-hidden bg-white border border-[#E6E8EC] shadow-[0_14px_34px_rgba(15,23,42,0.08)] h-[300px] sm:h-[360px] lg:h-[410px] flex flex-col justify-between cursor-pointer group select-none"
               >
-                {/* Top subtle starting rent tag + slide controls */}
-                <div className="relative z-20 flex items-center justify-between px-4 pt-4">
-                  <span className="text-[11px] font-semibold tracking-wide text-[#475467] bg-white/90 backdrop-blur-xs px-2.5 py-1 rounded-lg border border-[#E4E7EC]">
-                    Starts ₹{slideMonthlyPrice.toLocaleString('en-IN')}/mo
-                  </span>
+                {/* Top starting rent tag + touch-friendly slide controls */}
+                <div className="relative z-20 flex items-start justify-between gap-2 px-3.5 sm:px-4 pt-3.5 sm:pt-4">
+                  <div className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-0.5 bg-white/95 backdrop-blur-xs px-2.5 py-1.5 rounded-xl border border-[#E4E7EC] min-w-0">
+                    <span className="text-xs font-bold tracking-tight text-[#111827] tabular-nums whitespace-nowrap">
+                      Starts ₹{slideMonthlyPrice.toLocaleString('en-IN')}/mo
+                    </span>
+                    {slideRentOffer?.hasOffer && (
+                      <>
+                        <span className="text-[11px] text-slate-400 line-through tabular-nums whitespace-nowrap">
+                          ₹{slideRentOffer.originalRent.toLocaleString('en-IN')}
+                        </span>
+                        <span className="text-[11px] font-bold text-[#DC3226] whitespace-nowrap">
+                          {slideRentOffer.discountPercent}% OFF
+                        </span>
+                      </>
+                    )}
+                    {slideDepositOffer?.isNoDeposit && (
+                      <span className="text-[11px] font-bold text-[#047857] whitespace-nowrap">
+                        · No Deposit
+                      </span>
+                    )}
+                  </div>
                   <div
-                    className="flex items-center gap-1"
+                    className="flex items-center gap-1.5 shrink-0"
                     onClick={(e) => e.stopPropagation()}
                   >
                     <button
@@ -120,7 +144,7 @@ export const StorefrontHeroAndCategories: React.FC<StorefrontHeroAndCategoriesPr
                         setActiveSlideIdx((prev) => (prev - 1 + totalSlides) % totalSlides)
                       }
                       aria-label="Previous featured category"
-                      className="w-7 h-7 rounded-full bg-white/90 hover:bg-[#DC3226] text-[#344054] hover:text-white border border-[#E4E7EC] flex items-center justify-center transition-colors"
+                      className="w-11 h-11 sm:w-9 sm:h-9 rounded-full bg-white/95 hover:bg-[#DC3226] text-[#344054] hover:text-white border border-[#E4E7EC] flex items-center justify-center transition-colors shadow-2xs"
                     >
                       <ChevronLeft className="w-4 h-4" />
                     </button>
@@ -128,7 +152,7 @@ export const StorefrontHeroAndCategories: React.FC<StorefrontHeroAndCategoriesPr
                       type="button"
                       onClick={() => setActiveSlideIdx((prev) => (prev + 1) % totalSlides)}
                       aria-label="Next featured category"
-                      className="w-7 h-7 rounded-full bg-white/90 hover:bg-[#DC3226] text-[#344054] hover:text-white border border-[#E4E7EC] flex items-center justify-center transition-colors"
+                      className="w-11 h-11 sm:w-9 sm:h-9 rounded-full bg-white/95 hover:bg-[#DC3226] text-[#344054] hover:text-white border border-[#E4E7EC] flex items-center justify-center transition-colors shadow-2xs"
                     >
                       <ChevronRight className="w-4 h-4" />
                     </button>
@@ -142,14 +166,14 @@ export const StorefrontHeroAndCategories: React.FC<StorefrontHeroAndCategoriesPr
                       src={slideProduct.imageUrl}
                       alt={slideProduct.name}
                       brand={slideProduct.brand}
-                      className="w-full h-full max-h-[160px] sm:max-h-[210px] lg:max-h-[245px] object-contain group-hover:scale-105 transition-transform duration-300 drop-shadow-[0_12px_20px_rgba(15,23,42,0.12)]"
+                      className="w-full h-full max-h-[155px] sm:max-h-[210px] lg:max-h-[245px] object-contain group-hover:scale-105 transition-transform duration-300 drop-shadow-[0_12px_20px_rgba(15,23,42,0.12)]"
                     />
                   )}
                 </div>
 
                 {/* Bottom-Left Signature RentoMojo Frosted Dark CTA Box + Dots */}
-                <div className="relative z-20 px-4 pb-4 flex items-end justify-between gap-2">
-                  <div className="px-4 py-2.5 rounded-2xl bg-[#1F242D]/88 backdrop-blur-md border border-white/15 text-white shadow-lg group-hover:bg-[#1F242D] transition-colors">
+                <div className="relative z-20 px-3.5 sm:px-4 pb-3.5 sm:pb-4 flex items-end justify-between gap-2">
+                  <div className="px-4 py-2.5 rounded-2xl bg-[#1F242D]/90 backdrop-blur-md border border-white/15 text-white shadow-lg group-hover:bg-[#1F242D] transition-colors">
                     <div className="text-[10px] font-semibold tracking-[0.14em] uppercase text-[#F0C8B8]">
                       {activeSlide.eyebrow}
                     </div>
@@ -163,7 +187,7 @@ export const StorefrontHeroAndCategories: React.FC<StorefrontHeroAndCategoriesPr
 
                   {/* Minimalist slide indicators */}
                   <div
-                    className="flex items-center gap-1.5 pb-1"
+                    className="flex items-center gap-1.5 pb-1 shrink-0"
                     onClick={(e) => e.stopPropagation()}
                   >
                     {HERO_SPOTLIGHT_SLIDES.map((s, idx) => (
@@ -172,10 +196,10 @@ export const StorefrontHeroAndCategories: React.FC<StorefrontHeroAndCategoriesPr
                         type="button"
                         onClick={() => setActiveSlideIdx(idx)}
                         aria-label={`Show ${s.title}`}
-                        className={`h-1.5 rounded-full transition-all ${
+                        className={`h-2 rounded-full transition-all ${
                           idx === activeSlideIdx % totalSlides
                             ? 'w-5 bg-[#DC3226]'
-                            : 'w-1.5 bg-[#CBD5E1] hover:bg-[#94A3B8]'
+                            : 'w-2 bg-[#CBD5E1] hover:bg-[#94A3B8]'
                         }`}
                       />
                     ))}
@@ -189,7 +213,7 @@ export const StorefrontHeroAndCategories: React.FC<StorefrontHeroAndCategoriesPr
           <div className="lg:col-span-8 flex flex-col justify-between pt-1">
             {/* Heading with RentoMojo Red Accent Rule */}
             <div className="flex items-center gap-3 mb-5">
-              <h1 className="text-[22px] sm:text-[26px] font-bold tracking-[-0.02em] text-[#222222] leading-tight">
+              <h1 className="text-[22px] sm:text-[28px] font-bold tracking-[-0.02em] text-[#222222] leading-tight text-balance">
                 Explore <span className="text-[#DC3226]">our Top Categories</span>
               </h1>
               <span
@@ -199,7 +223,7 @@ export const StorefrontHeroAndCategories: React.FC<StorefrontHeroAndCategoriesPr
             </div>
 
             {/* Category Cards Grid: 2 cols on mobile, 3 on tablet, 5 on desktop */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-3.5">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
               {displayedTiles.map((tile) => {
                 const tileProduct = resolveTileProduct(products, tile);
                 const isSelected =
@@ -218,13 +242,13 @@ export const StorefrontHeroAndCategories: React.FC<StorefrontHeroAndCategoriesPr
                         searchQuery: tile.searchQuery,
                       })
                     }
-                    className={`group bg-white rounded-2xl border px-3 py-3.5 sm:py-4 flex flex-col items-center justify-between gap-2.5 text-center transition-all duration-150 min-h-[124px] sm:min-h-[136px] ${
+                    className={`group bg-white rounded-2xl border px-3 py-4 flex flex-col items-center justify-between gap-2.5 text-center transition-all duration-200 min-h-[132px] sm:min-h-[144px] shadow-[0_2px_10px_rgba(15,23,42,0.03)] ${
                       isSelected
-                        ? 'border-[#DC3226] ring-1 ring-[#DC3226]/20 shadow-[0_6px_18px_rgba(220,50,38,0.10)]'
-                        : 'border-[#EAECEF] hover:border-[#DC3226]/45 hover:shadow-[0_8px_20px_rgba(15,23,42,0.06)] hover:-translate-y-0.5'
+                        ? 'border-[#DC3226] ring-1 ring-[#DC3226]/20 shadow-[0_8px_22px_rgba(220,50,38,0.10)]'
+                        : 'border-[#EAECEF] hover:border-[#DC3226]/45 hover:shadow-[0_10px_24px_rgba(15,23,42,0.07)] hover:-translate-y-0.5'
                     }`}
                   >
-                    <div className="w-full h-[64px] sm:h-[74px] flex items-center justify-center overflow-hidden">
+                    <div className="w-full h-[68px] sm:h-[76px] flex items-center justify-center overflow-hidden">
                       {tileProduct && (
                         <ProductImage
                           src={tileProduct.imageUrl}
@@ -235,9 +259,9 @@ export const StorefrontHeroAndCategories: React.FC<StorefrontHeroAndCategoriesPr
                       )}
                     </div>
                     <span
-                      className={`text-[12.5px] sm:text-[13px] font-medium leading-tight line-clamp-1 transition-colors ${
+                      className={`text-[13px] sm:text-sm font-semibold leading-snug line-clamp-2 transition-colors ${
                         isSelected
-                          ? 'text-[#DC3226] font-semibold'
+                          ? 'text-[#DC3226]'
                           : 'text-[#313131] group-hover:text-[#DC3226]'
                       }`}
                     >
@@ -249,11 +273,11 @@ export const StorefrontHeroAndCategories: React.FC<StorefrontHeroAndCategoriesPr
             </div>
 
             {/* RentoMojo "View More categories ↓" Toggle Link */}
-            <div className="mt-4 sm:mt-5 flex items-center justify-between gap-3">
+            <div className="mt-4 sm:mt-5 flex flex-wrap items-center justify-between gap-3">
               <button
                 type="button"
                 onClick={() => setShowMoreCategories((prev) => !prev)}
-                className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-[#222222] hover:text-[#DC3226] transition-colors py-1"
+                className="inline-flex items-center gap-1.5 min-h-[44px] px-1 text-sm font-semibold text-[#222222] hover:text-[#DC3226] transition-colors"
               >
                 <span>
                   {showMoreCategories ? 'Show Fewer categories' : 'View More categories'}
@@ -267,7 +291,7 @@ export const StorefrontHeroAndCategories: React.FC<StorefrontHeroAndCategoriesPr
 
               <a
                 href="#catalog-grid"
-                className="text-[12.5px] font-medium text-[#667085] hover:text-[#DC3226] transition-colors"
+                className="inline-flex items-center min-h-[44px] px-1 text-sm font-medium text-[#667085] hover:text-[#DC3226] transition-colors"
               >
                 Browse all {products.length} rentals →
               </a>
